@@ -1,0 +1,123 @@
+1.flowchart TB
+    Client["Klient na hoście<br/>(127.0.0.1:8080)"]
+
+    subgraph DockerNet["Sieć wewnętrzna Docker Compose"]
+        GW["api-gateway :8080<br/>(StripPrefix=1, X-Gateway: lab4)"]
+        EU["eureka :8761<br/>(Service Discovery)"]
+        REP["report-service :8101<br/>(expose — producent zdarzeń)"]
+        NOTIF["notification-service :8102<br/>(expose — konsument)"]
+        RMQ["rabbitmq :5672 / :15672<br/>(Exchange: pawoom.events)"]
+        REDIS["redis :6379<br/>(expose — cache)"]
+    end
+
+    VOL_REP[("Wolumen: lab6_report_data<br/>(baza SQLite report-service)")]
+    Q_NOTIF[("Kolejka: notifications.service.q")]
+
+    Client -->|"HTTP /api/reports, /api/notifications"| GW
+    GW -.->|"fetch-registry"| EU
+    REP -.->|"rejestracja + fetch-registry"| EU
+    NOTIF -.->|"rejestracja + fetch-registry"| EU
+
+    GW -->|"lb://REPORT-SERVICE"| REP
+    GW -->|"lb://NOTIFICATION-SERVICE"| NOTIF
+
+    REP -->|"SQLAlchemy"| VOL_REP
+    REP -->|"AMQP publish"| RMQ
+    RMQ --> Q_NOTIF
+    Q_NOTIF -->|"AMQP consume + ACK"| NOTIF
+    NOTIF -.->|"GET / SET / DEL"| REDIS
+
+
+
+2.sequenceDiagram
+    autonumber
+    actor Klient
+    participant GW as Gateway :8080
+    participant EU as Eureka :8761
+    participant REP as report-service :8101
+    participant NOTIF as notification-service :8102
+    participant REDIS as Redis :6379
+    participant DB as SQLite (wolumen)
+
+    NOTIF->>EU: Rejestracja usługi NOTIFICATION-SERVICE
+    REP->>EU: Rejestracja i pobranie rejestru (fetch-registry)
+    GW->>EU: Pobranie rejestru (fetch-registry)
+
+    Klient->>GW: GET /api/reports
+    Note over GW: StripPrefix=1 oraz wybór instancji lb://REPORT-SERVICE
+    GW->>REP: GET /reports
+    REP->>DB: SELECT / odczyt zgłoszeń
+    DB-->>REP: Rekordy zgłoszeń
+    REP-->>GW: 200 OK + dane JSON
+    GW-->>Klient: 200 OK (nagłówek: X-Gateway: lab4)
+
+    opt Odczyt z cache-aside (np. powiadomienia / statusy)
+        Klient->>GW: GET /api/notifications
+        GW->>NOTIF: GET /notifications
+        NOTIF->>REDIS: GET klucz
+        alt HIT w cache
+            REDIS-->>NOTIF: Wartość z pamięci podręcznej
+        else MISS w cache
+            REDIS-->>NOTIF: Brak wpisu
+            NOTIF->>DB: Odczyt danych źródłowych
+            DB-->>NOTIF: Dane
+            NOTIF->>REDIS: SET klucz (TTL)
+        end
+        NOTIF-->>GW: 200 OK
+        GW-->>Klient: 200 OK (nagłówek: X-Gateway: lab4)
+    end
+
+
+3.sequenceDiagram
+    autonumber
+    actor Klient
+    participant GW as Gateway :8080
+    participant REP as report-service :8101
+    participant RMQ as RabbitMQ :5672
+    participant NOTIF as notification-service :8102
+    participant DB as SQLite (wolumen)
+    participant REDIS as Redis :6379
+
+    Klient->>GW: POST /api/reports (dane zgłoszenia)
+    GW->>REP: POST /reports
+    Note over REP: Walidacja danych oraz reguł biznesowych<br/>(np. konflikt 409 dla zablokowanego typu)
+    REP->>DB: Zapis zgłoszenia (COMMIT)
+    DB-->>REP: Zatwierdzono (id zgłoszenia)
+    REP->>RMQ: basic.publish (exchange: pawoom.events, event_id)
+    REP-->>GW: 201 Created
+    GW-->>Klient: 201 Created (X-Gateway: lab4)
+
+    Note over RMQ: Kolejka notifications.service.q przechowuje zdarzenie (Ready)
+
+    RMQ-->>NOTIF: Dostarczenie zdarzenia JSON (event_id)
+    alt Duplikat event_id
+        Note over NOTIF: Pominięcie ponownego zapisu (idempotentność)
+        NOTIF->>RMQ: basic.ack
+    else Nowy event_id
+        NOTIF->>DB: Zapis powiadomienia / obsługa zdarzenia (COMMIT)
+        DB-->>NOTIF: Zatwierdzono
+        NOTIF->>REDIS: DEL / unieważnienie powiązanego klucza cache
+        REDIS-->>NOTIF: Usunięto z cache
+        NOTIF->>RMQ: basic.ack
+    end
+
+4.flowchart LR
+    subgraph BC1["Obszar 1: Obsługa zgłoszeń (report-service)"]
+        direction TB
+        DOM1["Obiekt domenowy: Report<br/>(id, department_id, report_type, status)"]
+        RULE1["Reguły domenowe:<br/>walidacja pól i blokada niedozwolonego typu (409)"]
+        DATA1[("Własna baza SQLite<br/>(wolumen lab6_report_data)")]
+
+        DOM1 --> RULE1 --> DATA1
+    end
+
+    subgraph BC2["Obszar 2: Powiadomienia (notification-service)"]
+        direction TB
+        DOM2["Obiekt domenowy: Notification<br/>(event_id, treść, status przetworzenia)"]
+        RULE2["Reguły domenowe:<br/>idempotentne przetwarzanie zdarzeń"]
+        DATA2[("Własny stan / pamięć<br/>+ opcjonalny prefix w Redis")]
+
+        DOM2 --> RULE2 --> DATA2
+    end
+
+    DOM1 -.->|"AMQP: zdarzenie utworzenia raportu<br/>(przez pawoom.events -> notifications.service.q)"| DOM2
