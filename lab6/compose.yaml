@@ -1,0 +1,134 @@
+services:
+  eureka:
+    build:
+      context: ./eureka-server
+    container_name: lab6-eureka
+    ports:
+      - "127.0.0.1:8761:8761"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8761/actuator/health || wget -qO- http://127.0.0.1:8761/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  redis:
+    image: redis:7-alpine
+    container_name: lab6-redis
+    expose:
+      - "6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: lab6-rabbitmq
+    ports:
+      - "127.0.0.1:15672:15672"
+    expose:
+      - "5672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  report-service:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.report
+    container_name: lab6-report-service
+    expose:
+      - "8101"
+    environment:
+      SERVICE_NAME: REPORT-SERVICE
+      SERVICE_PORT: "8101"
+      INSTANCE_HOST: report-service
+      INSTANCE_IP: report-service
+      EUREKA_SERVER_URL: http://eureka:8761
+      EUREKA_ENABLED: "true"
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/%2F
+      RABBITMQ_EXCHANGE: pawoom.events
+      EVENT_BROKER: rabbitmq
+      DATABASE_URL: sqlite:////data/app.db
+      REDIS_URL: redis://redis:6379/0
+      REDIS_ENABLED: "true"
+      CACHE_PREFIX: lab6:report-service
+    volumes:
+      - report_data:/data
+    depends_on:
+      eureka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8101/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.notification
+    container_name: lab6-notification-service
+    expose:
+      - "8102"
+    environment:
+      SERVICE_NAME: NOTIFICATION-SERVICE
+      SERVICE_PORT: "8102"
+      INSTANCE_HOST: notification-service
+      INSTANCE_IP: notification-service
+      EUREKA_SERVER_URL: http://eureka:8761
+      EUREKA_ENABLED: "true"
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/%2F
+      RABBITMQ_EXCHANGE: pawoom.events
+      NOTIFICATIONS_QUEUE: notifications.service.q
+      REPORT_EVENTS_ROUTING_KEY: "report.*"
+      ENABLE_BACKGROUND_CONSUMER: "true"
+      CONSUMER_POLL_INTERVAL: "1.0"
+      EVENT_BROKER: rabbitmq
+    depends_on:
+      eureka:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      report-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8102/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.gateway
+    container_name: lab6-api-gateway
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      GATEWAY_EUREKA_URL: http://eureka:8761/eureka/
+      GATEWAY_PORT: "8080"
+      SERVER_ADDRESS: 0.0.0.0
+    depends_on:
+      eureka:
+        condition: service_healthy
+      report-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+
+volumes:
+  report_data:
