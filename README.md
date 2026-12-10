@@ -68,10 +68,10 @@
      NOTIFICATION-SERVICE (:8102) ──[register / fetch]──────> Eureka Server (:8761)
 
   2. Żądanie biznesowe:
-     Klient ──[GET /reports/{id}/notifications]──> REPORT-SERVICE (:8101) <──> SQLite / Redis
-                                                    │
-                                                    ├─> szuka NOTIFICATION-SERVICE w lokalnej kopii rejestru
-                                                    └─> GET /notifications ──> NOTIFICATION-SERVICE (:8102)
+     Klient ──[GET /reports/{id}/notifications]──> REPORT-SERVICE (:8101)
+     ├─> odczyt / cache ──> SQLite / Redis
+     ├─> szuka NOTIFICATION-SERVICE w lokalnym rejestrze
+     └─> GET /notifications ──> NOTIFICATION-SERVICE (:8102)
   ```
 
 ### Wyniki weryfikacji
@@ -82,7 +82,7 @@
 | Odnajdywanie | Wywołanie przepływu dla znanego zasobu | `200` z danymi zależnej usługi | Odpowiedź `200 OK` zawierająca dane z `NOTIFICATION-SERVICE` oraz powiązane dane pobrane z `REPORT-SERVICE`. | Brak zmian wymagających przywracania. |
 | Brak zasobu | Wywołanie nieistniejącego ID | `404` | Odpowiedź `404 Not Found` zwracana przy odpytaniu o nieistniejący identyfikator zasobu. | Brak zmian wymagających przywracania. |
 | Awaria zależności | Zatrzymanie usługi wywoływanej, ponowienie żądania | `503`; health wywołującej nadal `200` | Zatrzymanie `NOTIFICATION-SERVICE`, `REPORT-SERVICE` zwraca `503` (i `/health` na `REPORT-SERVICE` zostaje `200`). | Ponowne uruchomienie `NOTIFICATION-SERVICE` |
-| Ponowne uruchomienie usługi wywoływanej | Restart zatrzymanej usługi, odświeżenie rejestru klienta | Ponownie `200` z danymi | Po ponownym uruchomieniu `REPORT-SERVICE` i odświeżeniu wpisów w rejestrze żądanie ponownie zwraca `200 OK` z danymi. | Restart `REPORT-SERVICE` bez restartowania `NOTIFICATION-SERVICE`. |
+| Ponowne uruchomienie usługi wywoływanej | Restart zatrzymanej usługi, odświeżenie rejestru klienta | Ponownie `200` z danymi | Po ponownym uruchomieniu `NOTIFICATION-SERVICE` i odświeżeniu wpisów w rejestrze żądanie ponownie zwraca `200 OK` z danymi. | Restart `REPORT-SERVICE` bez restartowania `NOTIFICATION-SERVICE`. |
 | Testy automatyczne | `pytest` bez Eureka Server | Testy z atrapą (`MemoryRedis`, `AsyncMock`), w tym `404` i `503` | Zestaw testów w `pytest` przechodzi bez uruchomionego Eureka Server (`24 passed`) | Brak modyfikacji trwałej bazy lub cache. |
 
 Należy wskazać co najmniej cztery własne testy LAB3 oraz wynik wcześniejszych testów LAB1 i LAB2. Dla odmiennego mapowania błędów należy podać uzasadnienie wynikające z kontraktu.
@@ -93,7 +93,7 @@ Własne testy:
 4. `test_health_stays_200_when_notification_service_fails` — przy awarii `NOTIFICATION-SERVICE` (`503`) własny endpoint `/health` w `REPORT-SERVICE` nadal zwraca `200`.
 
 Wynik wcześniejszych testów LAB1 i LAB2:
-`.\.venv\Scripts\python.exe -m pytest -q` daje łącznie `24 passed` (w tym `tests/test_report_service.py`: 5, `tests/test_reports.py`: 8, `tests/test_storage.py`: 7 — walidacja Pydantic, CRUD w SQLite oraz `MISS`/`HIT` i unieważnianie w Redis przechodzą bez regresji).
+`.\.venv\Scripts\python.exe -m pytest -q` daje łącznie `24 passed` (w tym `tests/test_report_service.py`: `5`, `tests/test_reports.py`: `8`, `tests/test_storage.py`: `7` — walidacja Pydantic, CRUD w SQLite oraz `MISS`/`HIT` i unieważnianie w Redis przechodzą bez regresji).
 
 Uzasadnienie mapowania błędów wynikające z kontraktu:
 - `404 Not Found` — brak zgłoszenia w `REPORT-SERVICE`; żądanie kończy się lokalnie przed wywołaniem partnera.
