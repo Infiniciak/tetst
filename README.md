@@ -1,6 +1,6 @@
-# Report Service — LAB1
+# IT Report Service — LAB1
 
-Rozwiązanie dla laboratorium nr 1. Wykonany serwis jest odpowiedzialny za zgłoszenia IT ('Report Service'), który będzie wspołpracował z usługą powiadomień ('Notification Service')
+Rozwiązanie dla laboratorium nr 1. Wykonany serwis jest odpowiedzialny za zgłoszenia IT (`Report Service`), który będzie wspołpracował z usługą powiadomień (`Notification Service`)
 
 ## Uruchomienie i testy
 
@@ -41,7 +41,7 @@ Model danych dla Report:
 - **reported_by** (string wymagany, imię i nazwisko osoby zgłaszającej)
 - **report_type** (string wymagany, określa typ zgłoszenia)
 - **description** (string wymagany, opisanie problemu)
-- **status** (string domyślnie jako unsolved, możliwe stany: unsolved,solved,during)
+- **status** (string domyślnie jako unsolved, możliwe stany: `unsolved`, `solved`, `during`)
 
 Reguła biznesowa:
 - **Podstawa:** Nowo utworzone zgłoszenie otrzymuje status `unsolved`, ponieważ nie zostało jeszcze rozwiązane.
@@ -92,7 +92,7 @@ Przykłady żądań i odpowiedzi:
 
 | Scenariusz | Stan początkowy i dokładne żądanie | Oczekiwany status, treść i stan | Wynik rzeczywisty | Reset danych |
 |---|---|---|---|---|
-| Health | Brak, GET /health | 200, {"status": "ok", "service": "IT Report Service"} | Zgodny | Automatyczny |
+| Health | Brak | 200, {"status": "ok", "service": "IT Report Service"} | Zgodny | Automatyczny |
 | Lista i szczegóły | Pusta baza, POST /reports i GET /reports/1 | 200, dane stworzonego zgłoszenia | Zgodny | Automatyczny |
 | Zapis → odczyt | Pusta baza, POST /reports | 201, zwrócenie danych z obiektu 1 | Zgodny | Automatyczny |
 | Brak zasobu | Pusta baza, GET /reports/999 | 404, informacja o braku obiektu | Zgodny | Automatyczny |
@@ -110,6 +110,7 @@ Po uruchomieniu serwera (`uvicorn app.main:app`), dodaniu zgłoszenia i wykonani
 
 ## 5. Porównanie architektur
 
+```text
 Monolit:
 [ Klient ] ──(HTTP)──► [ Jedna Aplikacja (Wszystko w 1 procesie) ] ──► [ Wspólna Baza ]
 
@@ -119,14 +120,15 @@ Modularny monolit:
 Mikrousługi:
 [ Klient ] ──(HTTP)──► [ Report Service (Port 8101) ] ──► [ Baza Zgłoszeń ]
             └──(HTTP)──► [ Notification Service (Port 8102) ] ──► [ Baza Powiadomień ]
+```
 
-1. Dlaczego twoja usługa może być mikrousługą i czym różni się od klasy/modułu?
+1. **Dlaczego twoja usługa może być mikrousługą i czym różni się od klasy/modułu?**
 Ponieważ zawiera niezależny model danych i może działać na różnych portach. Różnice polegają na tym, że komunikacja z nią odbywa się przez sieć, a nie przez wywołanie metody w kodzie.
-2. Jak wyglądałby system jako monolit?
-Funkcje znajdowałyby się w obrębie jednej aplikacji uzywającej tej samej bazy danych i wdrażanej jako jedna paczka
-3. Co zmieni podział na usługi, w tym koszty sieci i wpływ awarii zależności?
-Usługi pozwolą na niezależność jeśli chodzi o wdrożenie i skalowalność, w zamian za to koszty sieci zostaną podwyższone wskutek różnych zmian np. opóźnienia czy obsługa sieciowych błędów. Dodatkowo awaria jednej usługi wpływa na procesy w innych usługach
-4. Którą architekturę wybrałbyś dla obecnej skali problemu i dlaczego?
+2. **Jak wyglądałby system jako monolit?**
+Funkcje znajdowałyby się w obrębie jednej aplikacji uzywającej tej samej bazy danych i wdrażanej jako jedna paczka.
+3. **Co zmieni podział na usługi, w tym koszty sieci i wpływ awarii zależności?**
+Usługi pozwolą na niezależność jeśli chodzi o wdrożenie i skalowalność, w zamian za to koszty sieci zostaną podwyższone wskutek różnych zmian np. opóźnienia czy obsługa sieciowych błędów. Dodatkowo awaria jednej usługi wpływa na procesy w innych usługach.
+4. **Którą architekturę wybrałbyś dla obecnej skali problemu i dlaczego?**
 Dla obecnej skali problemu najlepszą opcją jest modularny monolit, ponieważ sieć nie jest obciążona, a kod zachowuje odpowiednie granice.
 
 ## 6. Dokumentacja wykorzystana podczas pracy
