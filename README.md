@@ -7,7 +7,7 @@ Bartosz Winczowski: konfiguracja gateway/main.py, weryfikacja współpracy z REP
 - **Temat projektu oraz zachowane komponenty z LAB1–LAB3** (pierwsza usługa z bazą SQLite i cache Redis, druga usługa, Eureka Server):
     - **API Gateway (`gateway/main.py`, port `8080`):** przyjmuje ruch zewnętrzny, kieruje zapytania do usług po nazwie w Eurece (z lokalnym fallbackiem), usuwa prefiks `/api` i dodaje nagłówek `X-Gateway: lab4`. Nie przechowuje stanu ani logiki domenowej.
     - **REPORT-SERVICE (`app/main.py`, port `8101`):** zarządza zgłoszeniami w SQLite, prowadzi `cache-aside` w Redis i waliduje dane w Pydantic. Dla `GET /reports/{id}/notifications` odpytuje `NOTIFICATION-SERVICE` przez Eurekę.
-    - **NOTIFICATION-SERVICE (`notification_service/app/main.py`, port `8102`):** • przechowuje powiadomienia i udostępnia je przez HTTP. Dla `GET /departments/{department_id}` odpytuje `REPORT-SERVICE` (`/reports`) przez Eurekę.
+    - **NOTIFICATION-SERVICE (`notification_service/app/main.py`, port `8102`):** przechowuje powiadomienia i udostępnia je przez HTTP. Dla `GET /departments/{department_id}` odpytuje `REPORT-SERVICE` (`/reports`) przez Eurekę.
     - **Eureka Server (port `8761`):** przechowuje rejestr aktywnych instancji (UP) i odpowiada za Service Discovery dla bramki oraz usług.
     - **Redis (port `6379`):** przechowuje wpisy cache-aside dla REPORT-SERVICE.
 
@@ -54,7 +54,7 @@ Bramka działa w `gateway/main.py` (FastAPI + `httpx`), nie w Spring Cloud Gatew
   - **Apache Maven**
   - **FastAPI**
   - **Uvicorn**
-**Zestaw wymaganych procesów, ich katalogi robocze, porty oraz zmienne środowiskowe:**
+- **Zestaw wymaganych procesów, ich katalogi robocze, porty oraz zmienne środowiskowe:**
   - **Redis** (`localhost:6379`), `/lab4`, `compose.yaml`
   - **Eureka Server** (`localhost:8761`), `/lab4/eureka-server`, `compose.yaml`
   - **REPORT-SERVICE** (`localhost:8101`), `/lab4/app`, `EUREKA_SERVER_URL`, `SERVICE_NAME`, `SERVICE_PORT`, `PYTHONPATH`
