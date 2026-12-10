@@ -1,4 +1,4 @@
-## Etap LAB3 — rejestracja i odnajdywanie usług
+## IT Report Service - Lab 3
 
 ### Usługi i granice odpowiedzialności
 
@@ -9,80 +9,70 @@
 
 ### Konfiguracja i uruchomienie
 
-- wersja Pythona i zależności:
--Python 3.14
--fastapi>=0.115,<1.0 — framework webowy i obsługa cyklu życia usług (REPORT-SERVICE, NOTIFICATION-SERVICE),
--uvicorn[standard]>=0.30,<1.0 — serwer uruchamiający aplikacje FastAPI,
--py-eureka-client==0.13.3 — klient rejestracji i odnajdywania usług w Eureka Server,
--httpx>=0.27,<1.0 — klient HTTP używany do wywołań między usługami z kontrolą czasu oczekiwania oraz w testach integracyjnych,
--pydantic>=2.0 — walidacja schematów danych wejściowych i wyjściowych,
--SQLAlchemy>=2.0,<2.1 — obsługa trwałej bazy danych,
--redis>=5,<7 — obsługa pamięci podręcznej (cache) i jej unieważniania,
--pytest>=8,<10 — uruchamianie testów jednostkowych i integracyjnych.
-- adres Eureka Server: http://127.0.0.1:8761
-- konfiguracja każdej instancji:
-REPORT-SERVICE: 
-EUREKA_SERVER_URL=http://127.0.0.1:8761, 
-SERVICE_NAME=REPORT-SERVICE, 
-SERVICE_PORT=8101.
-
-NOTIFICATION-SERVICE: 
-EUREKA_SERVER_URL=http://127.0.0.1:8761, 
-SERVICE_NAME=NOTIFICATION-SERVICE, 
-SERVICE_PORT=8102
-- komendy uruchomienia i testów:
-REPORT-SERVICE:
-
-```powershell
-$env:EUREKA_SERVER_URL = "http://127.0.0.1:8761"
-$env:SERVICE_NAME = "REPORT-SERVICE"
-$env:SERVICE_PORT = "8101"
-$env:PYTHONPATH = "."
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8101
-```
-NOTIFICATION-SERVICE:
-```powershell
-$env:EUREKA_SERVER_URL = "http://127.0.0.1:8761"
-$env:SERVICE_NAME = "NOTIFICATION-SERVICE"
-$env:SERVICE_PORT = "8102"
-$env:PYTHONPATH = "."
-.\.venv\Scripts\python.exe -m uvicorn notification_service.app.main:app --port 8102
-```
-Uruchomienie testów automatycznych:
-```powershell
-$env:PYTHONPATH = "."
-.\.venv\Scripts\python.exe -m pytest -q
-```
-- wybrany lokalny sposób uruchomienia rejestru (Maven albo Docker):
-Docker (docker compose up -d), pozwala uruchamiać rejestr Eureki w izolowanym kontenerze obok lokalnych zależności z wcześniejszych etapów bez potrzeby ręcznego budowania i uruchamiania serwera przez Maven w każdym etapie pracy.
-- połączenie cyklu życia klienta Eureki z zasobami LAB2:
-Klient `py-eureka-client` inicjalizuje rejestrację i odświeżanie wpisu podczas startu aplikacji FastAPI, po zainicjowaniu połączeń i zasobów z LAB2, a przy zamykaniu aplikacji zatrzymuje klienta/wyrejestrowuje instancję i zamyka połączenia z zasobami w sposób uporządkowany bez utraty danych w bazie.
+- **Python:** `3.14`
+- **Zależności:**
+  - `fastapi>=0.115,<1.0` — framework webowy i obsługa cyklu życia usług (`REPORT-SERVICE`, `NOTIFICATION-SERVICE`).
+  - `pydantic>=2.9,<3.0` — walidacja schematów danych wejściowych i wyjściowych.
+  - `starlette>=0.40,<0.48` — warstwa ASGI / obsługa żądań i odpowiedzi HTTP pod spodem FastAPI.
+  - `uvicorn[standard]>=0.30,<1.0` — serwer uruchamiający aplikacje FastAPI.
+  - `httpx>=0.27,<1.0` — klient HTTP używany do wywołań między usługami z kontrolą czasu oczekiwania oraz w testach integracyjnych.
+  - `SQLAlchemy>=2.0,<2.1` — obsługa trwałej bazy danych (ORM i sesje).
+  - `redis>=5,<7` — obsługa pamięci podręcznej (`cache`) i jej unieważniania.
+  - `pytest>=8,<10` — uruchamianie testów jednostkowych i integracyjnych.
+  - `py-eureka-client==0.13.3` — klient rejestracji i odnajdywania usług w Eureka Server.
+- **Adres Eureka Server:** `http://127.0.0.1:8761`
+- **Konfiguracja każdej instancji:**
+  - `REPORT-SERVICE`: `EUREKA_SERVER_URL=http://127.0.0.1:8761`, `SERVICE_NAME=REPORT-SERVICE`, `SERVICE_PORT=8101`
+  - `NOTIFICATION-SERVICE`: `EUREKA_SERVER_URL=http://127.0.0.1:8761`, `SERVICE_NAME=NOTIFICATION-SERVICE`, `SERVICE_PORT=8102`
+- **Komendy uruchomienia i testów:**
+  - **`REPORT-SERVICE`:**
+    ```powershell
+    $env:EUREKA_SERVER_URL = "http://127.0.0.1:8761"
+    $env:SERVICE_NAME = "REPORT-SERVICE"
+    $env:SERVICE_PORT = "8101"
+    $env:PYTHONPATH = "."
+    .\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8101
+    ```
+  - **`NOTIFICATION-SERVICE`:**
+    ```powershell
+    $env:EUREKA_SERVER_URL = "http://127.0.0.1:8761"
+    $env:SERVICE_NAME = "NOTIFICATION-SERVICE"
+    $env:SERVICE_PORT = "8102"
+    $env:PYTHONPATH = "."
+    .\.venv\Scripts\python.exe -m uvicorn notification_service.app.main:app --port 8102
+    ```
+  - **Uruchomienie testów automatycznych:**
+    ```powershell
+    $env:PYTHONPATH = "."
+    .\.venv\Scripts\python.exe -m pytest -q
+    ```
+- **Wybrany lokalny sposób uruchomienia rejestru:** Maven / Java (`eureka-server\pom.xml` w katalogu `lab3`) — uruchamianie lokalnego serwera Eureka na porcie `8761` z użyciem Mavena / Javy (bez `docker compose` w `lab3`).
+- **Połączenie cyklu życia klienta Eureki z zasobami LAB2:** Klient `py-eureka-client` inicjalizuje rejestrację i odświeżanie wpisu podczas startu aplikacji FastAPI, po zainicjowaniu połączeń i zasobów z LAB2, a przy zamykaniu aplikacji zatrzymuje klienta/wyrejestrowuje instancję i zamyka połączenia z zasobami w sposób uporządkowany bez utraty danych w bazie.
 
 ### Kontrakt komunikacji między usługami
 
-- usługa wywołująca: `REPORT-SERVICE` 
-- nazwa logiczna odnajdywanej usługi: `NOTIFICATION-SERVICE`
-- metoda i ścieżka HTTP: `GET /reports/{id}/notifications`
-- Wywołanie wewnętrzne: `do_service(app_name="NOTIFICATION-SERVICE", service_path="/notifications", return_type="json", timeout=3)`
-- dane wejściowe i odpowiedź:
-Wejście: identyfikator zgłoszenia id w ścieżce
-Odpowiedz: 
-200 OK: JSON z report_id i powiązanymi powiadomieniami.
-404 Not Found: brak zgłoszenia o podanym id w REPORT-SERVICE.
-- sposób obsługi błędów zależności:
-przy niedostępności NOTIFICATION-SERVICE, błędzie połączenia lub przekroczeniu czasu REPORT-SERVICE łapie wyjątek i zwraca 503 Service Unavailable, zachowując 200 OK na własnym /health.
-- timeout wywołania:
-timeout=3 (3 s) ogranicza czekanie na partnera, żeby wolna zależność nie blokowała wątku/workerów usługi wywołującej.
-- diagram rejestracji i żądania biznesowego:
-1. Rejestracja i odświeżanie (heartbeat / pobieranie rejestru):
-   REPORT-SERVICE (:8101)     ──[register / heartbeat]──> Eureka Server (:8761)
-   NOTIFICATION-SERVICE (:8102) ──[register / fetch]─────> Eureka Server (:8761)
+- **Usługa wywołująca:** `REPORT-SERVICE`
+- **Nazwa logiczna odnajdywanej usługi:** `NOTIFICATION-SERVICE`
+- **Metoda i ścieżka HTTP:** `GET /reports/{id}/notifications`
+- **Wywołanie wewnętrzne:** `do_service(app_name="NOTIFICATION-SERVICE", service_path="/notifications", return_type="json", timeout=3)`
+- **Dane wejściowe i odpowiedź:**
+  - **Wejście:** identyfikator zgłoszenia `id` w ścieżce.
+  - **Odpowiedź:** `200 OK` (JSON z `report_id` i powiązanymi powiadomieniami) lub `404 Not Found` (brak zgłoszenia o podanym `id` w `REPORT-SERVICE`).
+- **Sposób obsługi błędów zależności:** Przy niedostępności `NOTIFICATION-SERVICE`, błędzie połączenia lub przekroczeniu czasu `REPORT-SERVICE` łapie wyjątek i zwraca `503 Service Unavailable`, zachowując `200 OK` na własnym `/health`.
+- **Timeout wywołania:** `timeout=3` (`3 s`) ogranicza czekanie na partnera, żeby wolna zależność nie blokowała wątku/workerów usługi wywołującej.
+- **Diagram rejestracji i żądania biznesowego:**
 
-2. Żądanie biznesowe:
-   Klient ──[GET /reports/{id}/notifications]──> REPORT-SERVICE (:8101) <──> SQLite / Redis
-                                                  │
-                                                  ├─> szuka NOTIFICATION-SERVICE w lokalnej kopii rejestru
-                                                  └─> GET /notifications ──> NOTIFICATION-SERVICE (:8102)
+  ```text
+  1. Rejestracja i odświeżanie (heartbeat / pobieranie rejestru):
+     REPORT-SERVICE (:8101)       ──[register / heartbeat]──> Eureka Server (:8761)
+     NOTIFICATION-SERVICE (:8102) ──[register / fetch]──────> Eureka Server (:8761)
+
+  2. Żądanie biznesowe:
+     Klient ──[GET /reports/{id}/notifications]──> REPORT-SERVICE (:8101) <──> SQLite / Redis
+                                                    │
+                                                    ├─> szuka NOTIFICATION-SERVICE w lokalnej kopii rejestru
+                                                    └─> GET /notifications ──> NOTIFICATION-SERVICE (:8102)
+  ```
 
 ### Wyniki weryfikacji
 
