@@ -1,154 +1,115 @@
-# IT Report Service — LAB1
+# Report Service — LAB2
 
-Rozwiązanie dla laboratorium nr 1. Wykonany serwis jest odpowiedzialny za zgłoszenia IT (`Report Service`), który będzie wspołpracował z usługą powiadomień (`Notification Service`)
+Uzupełnienie dla Lab 1. Celem serwisu jest obługa zgłoszeń IT z zastosowaniem bazy danych SQL oraz warstwy pamięci podręcznej cache o nazwie Redis, stosującacą mechanizm *cache-aside*.
 
-## Uruchomienie i testy
+## Zmiany i decyzje
 
-Wymagania: Python 3.12 lub nowszy, PowerShell. Otwórz terminal w katalogu z tym README i `requirements.txt`.
+- **Co zachowano z LAB1:** Model Pydantic, endpointy dla API, logika biznesowa, odpowiedzi HTTP
+- **Co zmieniono i dlaczego:** Zaminana tymczasowej bazy RAM w bazę SQLite używaną przez SQLAlchemy, co umożliwia niezależność operacji. Dodanie warstwy pamięci podręcznej Redis w celu przyspieszenia odczytu zasobów.
+- **Właściciel danych oraz granice drugiej usługi:** Report Service jest odpowiedzialny za zgłoszenia awarii oraz utrzymuje `department_id` bezpośrednio, a komunikacja z drugą usługą odbywa się poprzez powiadomienia wysyłane do Notification Service.
+- **Model tabel, klucze, powiązania i ograniczenia:** Tabela `reports` zawierająca klucz główny `id` z opcją autoinkrementacji, pola tekstowe oraz ograniczeniem `unique=True` na kolumnie `description` w celu zapewnieniau unikalności opisu.
+- **Zachowana reguła biznesowa, operacja dozwolona i odrzucona:** 
+    - Nowe zgłoszenie otrzymuje automatycznie status `unsolved`. 
+    - Próba dodania zgłoszenia z istniejącym opisem skutkuje  odrzuceniem operacji z kodem `409 Conflict` bez modyfikacji stanu bazy.
+- **Odczyt objęty cache, uzasadnienie, dopuszczalna nieaktualność:** 
+    - Odczyt szczegółów zgłoszenia dla `GET /reports/{id}`. 
+    - Uzasadnienie: czestę wykonywanie operacji odczytu pojedynczego zasobu, a dopuszczalna nieaktualność danych jest ograniczona czasem TTL.
+- **Prefiks, klucz, TTL, unieważnianie po zapisie:** 
+    - **Prefiks**: `$env:CACHE_PREFIX`: `lab2:131534:report`
+    - **Klucz**: `{prefiks}:report:{id}`
+    - **TTL**: domyślnie `60` sekund
+    - **Unieważnienie**: operacja modyfikacji lub usunięcia zasobu powoduje usunięcie klucza z Redis.
 
+## Uruchomienie
+
+Python minimum 3.12+, PowerShell, Docker
+
+Do uruchomienia w tym katalogu:
+
+
+### 1. Środowisko i testy (atrapa MemoryRedis, bez Dockera)
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:PYTHONPATH = "."
 .\.venv\Scripts\python.exe -m pytest -q
+```
+
+### 2. Redis (lokalnie na 127.0.0.1:6379)
+```powershell
+docker run --name lab2-redis -p 127.0.0.1:6379:6379 -d redis:7-alpine
+```
+
+### 3. Zmienne środowiska przed startem API
+```powershell
+$env:DATABASE_URL = 'sqlite:///./app.db'
+$env:REDIS_URL = 'redis://127.0.0.1:6379/0'
+$env:CACHE_PREFIX = 'lab2:131534:report'
+$env:CACHE_TTL_SECONDS = '60'
+$env:NOTIFICATION_SERVICE_URL = 'http://127.0.0.1:8102/notifications'
+```
+
+### 4. Start API
+```powershell
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8101
 ```
 
-W drugim terminalu: `Invoke-RestMethod http://localhost:8101/health`. Dokumentacja: [Swagger UI](http://localhost:8101/docs). Zatrzymanie serwera: `Ctrl+C`. Nie trzeba aktywować środowiska. 
+## Dowody
 
-## 1. Problem i granice
-
-Usługa jest odpowiedzialna za obsługiwanie zgłoszeń różnych awarii i problemów w firmie z zakresu IT. Osoba zgłaszająca tworzy dane zgłoszenie, które zostanie przypisane do odpowiedniego działu, gdzie zostanie określone odpowiednim opisem i typem. Personel firmy zarządza zgłoszeniem i statusem.
-
-| Planowana usługa | Odpowiedzialność | Własne dane | Operacje | Potrzebne informacje od innej usługi |
+| Scenariusz | Stan początkowy i żądanie | Oczekiwany wynik | Wynik rzeczywisty | Reset |
 |---|---|---|---|---|
-| Report Service | Przechowywanie zgłoszeń, tworzenie nowych zgłoszeń, zmianę statusów oraz udostępnianie informacji o zgłoszeniach. | Zgłoszenia | GET, POST, DELETE | ID od departamentu |
-| Notification Service | Obsługa i rejestrowanie powiadomień związanych ze zgłoszeniami IT | Powiadomienia | GET, POST, DELETE | Brak |
+| Zapis i odczyt po restarcie bez cache | Dodanie zgłoszenia, restart aplikacji bez cache | Poprawny odczyt danych z SQL | Zgodny | Automatyczny |
+| Reguła: sukces i odrzucenie bez zmiany | Baza z istniejącym wpisem, próba ponownego dodania identycznego wpisu | Status 409 Conflict, brak zmiany w bazie danych | Zgodny | Automatyczny |
+| MISS → HIT, liczba odczytów bazy | GET /reports/1 i następny GET | Pierwszy: MISS, drugi: HIT | Zgodny | Automatyczny |
+| Wygaśnięcie TTL | Próba odczytu po upływie określonego czasu TTL | Ponowne pobranie danych z bazy - MISS | Zgodny | Automatyczny |
+| Zmiana i unieważnienie | Usunięcie lub edycja zasobu i ponowne użycie GET | Usunięcie cache, następnę żądanie zwraca MISS | Zgodny | Automatyczny |
+| Awaria GET, SET, DELETE cache | Odłączenie Redis | Przejście w tryb bypass, wykonanie operacji w bazie działa prawidłowo | Zgodny | Automatyczny |
+| Przywrócenie Redis, możliwa stara wartość | Powrót połączenia | Powrót buforowania | Zgodny | Automatyczny |
 
-Dla wywołania HTTP:
-- **Nadawca:** Report Service
-- **Odbiorca:** zewnętrzna usługa działów
-- **Metoda:** GET
-- **Ścieżka:** `/departments/{department_id}`
-- **Żądanie:** bez body
-- **Odpowiedź:** 200 OK
-- **Wydarzenie przy niedostępności:** Zwrócenie błędu 503 przy przerwaniu operacji lub 422 przy braku weryfikacji danego działu
+Testy z LAB1:
+- **Test Health:** Sprawdza poprawność działania endpointu /health i zwracany status usługi.   
+- **Test listy i szczegółów:** Weryfikuje poprawność pobierania listy zgłoszeń oraz szczegółów konkretnego zasobu.   
+- **Test zapisu i odczytu:** Testuje poprawne utworzenie nowego zgłoszenia (POST /reports) i jego odczyt.   
+- **Test braku zasobu:** Sprawdza zwrócenie kodu 404 Not Found dla nieistniejącego identyfikatora.   
+- **Test usunięcia zasobu:** Weryfikuje usunięcie zgłoszenia kończące się kodem 204 No Content.   
+- **Test błędnych danych:** Sprawdza obsługę błędów walidacji danych wejściowych biblioteki Pydantic (422 Unprocessable Entity).   
+- **Test konfliktu:** Weryfikuje zwrócenie kodu 409 Conflict przy próbie utworzenia zgłoszenia z duplikatem opisu.   
+- **Test reguły biznesowej:** Sprawdza zachowanie dozwolonych i niedozwolonych operacji bez zmiany stanu bazy.   
 
-## 2. Model i reguła biznesowa
+ynik `.\.venv\Scripts\python.exe -m pytest -v`: **`20 passed`** (`test_report_service.py`: 5, `test_reports.py`: 8, `test_storage.py`: 7).
 
-Model danych dla Report:
-- **id** (int automatycznie generowany, wymagany)
-- **department_id** (int wymagany, powiązanie z działem departamentu)
-- **reported_by** (string wymagany, imię i nazwisko osoby zgłaszającej)
-- **report_type** (string wymagany, określa typ zgłoszenia)
-- **description** (string wymagany, opisanie problemu)
-- **status** (string domyślnie jako unsolved, możliwe stany: `unsolved`, `solved`, `during`)
+Testy z LAB2 z użyciem zamiennika:
+- `test_fake_supports_readiness_and_cleanup`: sprawdza gotowość i czyszczenie atrapy `MemoryRedis`.
+- `test_persists_with_new_engine`: sprawdza trwałość danych w SQLite po utworzeniu nowego silnika.
+- `test_duplicate_rolls_back`: weryfikuje wycofanie transakcji przy duplikacie opisu.
+- `test_miss_hit_and_invalidation`: sprawdza cykl `MISS` -> `HIT` oraz unieważnienie klucza po usunięciu zasobu.
+- `test_failed_cache_set_still_returns_database_value`: błąd zapisu do cache nie przerywa odczytu z bazy.
+- `test_outage_does_not_block_read_or_commit`: niedostępność Redisa nie blokuje odczytu ani zapisu w SQLite.
+- `test_corrupt_cache_and_missing_record`: uszkodzony JSON w cache i brak rekordu nie wywalają odczytu.
 
-Reguła biznesowa:
-- **Podstawa:** Nowo utworzone zgłoszenie otrzymuje status `unsolved`, ponieważ nie zostało jeszcze rozwiązane.
-- **Dozwolona operacja:** Stworzenie zgłoszenia z unikalnym opisem, co skutkuje wystąpieniem kodu `201 CREATED`.
-- **Niedozwolona operacja:** Próba utworzenia zgłoszenia z opisem istniejącym już w systemie.
-- **Kod błędu:** `409 CONFLICT`.
+Ręczne próby z rzeczywistym Redis:
+- **Test polecenia PING:** Weryfikacja poprawnego połączenia z prawdziwym serwerem Redis.   
+- **Weryfikacja MISS → HIT oraz TTL:** Sprawdzenie przejścia ze stanu MISS do HIT przy ponownym odczycie oraz kontrola czasu życia (TTL) utworzonego klucza.   
+- **Odczyt po wygaśnięciu TTL:** Obserwacja zachowania systemu i odświeżenia danych po upływie zdefiniowanego czasu TTL.   
+- **Odłączenie klienta (Tryb BYPASS):** Zmiana adresu REDIS_URL na nieużywany port w celu symulacji awarii i sprawdzenia, czy operacje przechodzą w tryb BYPASS.   
+- **Operacja modyfikacji przy awarii:** Sprawdzenie zachowania systemu i stanu bazy podczas próby edycji danych w warunkach niedostępności cache.   
+- **Przywrócenie konfiguracji Redis:** Przywrócenie poprawnego adresu serwera, weryfikacja wystąpienia starej wartości (przed wygaśnięciem TTL) oraz przejścia na aktualną wartość z bazy po upływie TTL.   
 
-## 3. Kontrakt API
+## Porównanie i ograniczenia
 
-| Metoda | Ścieżka | Znaczenie | Sukces | Błędy |
-|---|---|---|---|---|
-| GET | `/health` | Status i nazwa usługi | 200 | ... |
-| GET | `/reports` | Lista zgłoszeń | 200 | ... |
-| GET | `/reports/{id}` | Szczegóły zgłoszenia | 200 | 404 |
-| DELETE | `/reports/{id}` | Usunięcie zgłoszenia | 204 | 404 |
-| POST | `/reports` | Utworzenie zgłoszenia | 201 | 409, 422 |
-| PATCH | `/reports/{id}/status` | Zmiana statusu zgłoszenia | 200 | 404, 422 |
+- **Nieudane unieważnienie:** Jeśli podczas modyfikacji lub usunięcia zasobu w bazie danych wystąpi problem z połączeniem z Redisem, Usunięcia klucza z cache może się nie udać. W pamięci cache pozostanie stara wartość, która będzie zwracana klientom aż do momentu wygaśnięcia TTL.   
+- **Współbieżność:** Prosty cache-aside nie rozwiązuje problemu współbieżności i nie gwarantuje spójności danych w przypadku wykonywania wielu operacji zapisu i odczytu w  przez różne wątki lub procesy w tym samym czasie.   
+- **Zmiany schematu:** Baza danych SQLite jest tworzona automatycznie przy użyciu metody create_all, przez cokażda modyfikacja struktury tabel zgłoszeń wymaga migracji schematu lub ręcznego odtworzenia bazy, ponieważ tabele nie są aktualizowane z tą metodą.
+- **Zastosowanie cache** jest uzasadnione dla usługi obsługującej zgłoszenia IT, ponieważ operacje odczytu szczegółów zgłoszeń są częste, a chwilowa nieaktualność danych nie wpływa negatywnie na proces biznesowy, dzięki czemu odciąża bazę danych i skraca czas odpowiedzi od API.
 
-Przykłady żądań i odpowiedzi:
-**201 Success dla `/reports`:**
-```json
-{
-  "id": 1,
-  "department_id": 3,
-  "reported_by": "John Doe",
-  "report_type": "Software",
-  "description": "Brak systemu",
-  "status": "unsolved"
-}
-```
+## Dokumentacja i autorzy
 
-**404 Not found**:
-```json
-{"detail": "Brak zgłoszenia o podanym ID."}
-```
-
-**409 Conflict**:
-```json
-{"detail": "Zgłoszenie z takim opisem już istnieje."}
-```
-
-**422 Unprocessable Entity**:
-```json
-{"detail": [{"loc": ["body", "department_id"], "msg": "Input should be greater than 0"}]}
-```
-
-## 4. Testy i stan danych
-
-| Scenariusz | Stan początkowy i dokładne żądanie | Oczekiwany status, treść i stan | Wynik rzeczywisty | Reset danych |
-|---|---|---|---|---|
-| Health | Brak | 200, {"status": "ok", "service": "IT Report Service"} | Zgodny | Automatyczny |
-| Lista i szczegóły | Pusta baza, POST /reports i GET /reports/1 | 200, dane stworzonego zgłoszenia | Zgodny | Automatyczny |
-| Zapis → odczyt | Pusta baza, POST /reports | 201, zwrócenie danych z obiektu 1 | Zgodny | Automatyczny |
-| Brak zasobu | Pusta baza, GET /reports/999 | 404, informacja o braku obiektu | Zgodny | Automatyczny |
-| Usunięcie zasobu | Baza z pierwszym zgłoszeniem, DELETE /reports/1 | 204, brak treści, zasób usunięty | Zgodny | Automatyczny |
-| Błędne dane | Pusta baza, POST ze złymi typami | 422, błąd walidacji biblioteki Pydantic | Zgodny | Automatyczny |
-| Konflikt | Baza z 1 zgłoszeniem, POST zawierający ten sam opis | 409, brak zmiany w bazie | Zgodny | Automatyczny |
-| Reguła biznesowa: dozwolona i niedozwolona operacja | Baza z pierwszym wpisem, próba duplikacji opisu | 409, brak zmiany w bazie | Zgodny | Automatyczny |
-| Restart | Aplikacja Uvicorn z dodanym wpisem | Zwrócenie pustej listy po restarcie | Zgodny | Automatyczny |
-
-Wyniki automatycznych testów (`$env:PYTHONPATH = "."; .\.venv\Scripts\python.exe -m pytest -v`):
-**`16 passed`** (`tests/test_report_service.py`: 6, `tests/test_reports.py`: 10) na Python `3.14` i `pytest 9.2.0`.
-
-Ponowne uruchomienie: 
-Po uruchomieniu serwera (`uvicorn app.main:app`), dodaniu zgłoszenia i wykonaniu żądania `GET`, widoczne są nowe dane. Jest to możliwe, ponieważ aplikacja przechowuje dane w pamięci RAM jako `app.state`. Po ponownym uruchomieniu proces zostaje zrestartowany, a pamięć ulega wyczyszczeniu, dlatego lista wraca do stanu początkowego `[]`.
-
-## 5. Porównanie architektur
-
-```text
-Monolit:
-[ Klient ] ──(HTTP)──► [ Jedna Aplikacja (Wszystko w 1 procesie) ] ──► [ Wspólna Baza ]
-
-Modularny monolit:
-[ Klient ] ──(HTTP)──► [ Aplikacja: (Moduł Zgłoszeń | Moduł Działów) ] ──► [ Wspólna Baza ]
-
-Mikrousługi:
-[ Klient ] ──(HTTP)──► [ Report Service (Port 8101) ] ──► [ Baza Zgłoszeń ]
-            └──(HTTP)──► [ Notification Service (Port 8102) ] ──► [ Baza Powiadomień ]
-```
-
-1. **Dlaczego twoja usługa może być mikrousługą i czym różni się od klasy/modułu?**
-Ponieważ zawiera niezależny model danych i może działać na różnych portach. Różnice polegają na tym, że komunikacja z nią odbywa się przez sieć, a nie przez wywołanie metody w kodzie.
-2. **Jak wyglądałby system jako monolit?**
-Funkcje znajdowałyby się w obrębie jednej aplikacji uzywającej tej samej bazy danych i wdrażanej jako jedna paczka.
-3. **Co zmieni podział na usługi, w tym koszty sieci i wpływ awarii zależności?**
-Usługi pozwolą na niezależność jeśli chodzi o wdrożenie i skalowalność, w zamian za to koszty sieci zostaną podwyższone wskutek różnych zmian np. opóźnienia czy obsługa sieciowych błędów. Dodatkowo awaria jednej usługi wpływa na procesy w innych usługach.
-4. **Którą architekturę wybrałbyś dla obecnej skali problemu i dlaczego?**
-Dla obecnej skali problemu najlepszą opcją jest modularny monolit, ponieważ sieć nie jest obciążona, a kod zachowuje odpowiednie granice.
-
-## 6. Dokumentacja wykorzystana podczas pracy
-
-| Odnośnik do fragmentu | Rozwiązywany problem | Co zastosowano w kodzie | Jak sprawdzono działanie |
+| Źródło | Problem | Zastosowanie | Weryfikacja |
 |---|---|---|---|
-| https://fastapi.tiangolo.com/tutorial/body/ | Walidacja danych wejściowych JSON od strony klienta | Modele od biblioteki Pydantic | Wykonanie automatycznych testów wysyłających poprawne i błędne dane |
-| https://fastapi.tiangolo.com/tutorial/handling-errors/ | Zwracanie nietypowych kodów błędu | HTTPException z dopasowanymi statusami | Testy na kod 404 i 409 z treścią JSON |
+|https://fastapi.tiangolo.com/ |Walidacja danych wejściowych JSON,obsługa niestandardowych kodów błędów| Modele Pydantic oraz HTTPException z odpowiednimi statusami HTTP|Wykonanie automatycznych testów dla kodów 404, 409 i 422|
+| https://docs.sqlalchemy.org/ | Konfiguracja relacyjnej bazy danych, fabryki sesji, mapowanie ORM | Zaimplementowanie make_database, Base i modelu ReportRow | Testy integracyjne oraz izolacja bazy w katalogu tymczasowym |
 
 
-## 7. Ograniczenia, autorzy i AI
-
-Opisz dane w pamięci, ich reset przy restarcie i brak wspólnego stanu między instancjami. Wskaż inne ograniczenia własnej implementacji.
-- **Ograniczenia:** 
-  * Przechowywanie danych wyłącznie w pamięci RAM (brak trwałej bazy danych).
-  * Utrata danych po restarcie procesu aplikacji.
-  * Brak wspólnego stanu między osobnymi instancjami usługi.
-  * Brak mechanizmów uwierzytelniania i autoryzacji.
-
-- **Autorzy i wkład każdej osoby:** 
-  * Bartosz Winczowski – tworzenie architektury, implementacja kodu, testowanie oraz przygotowanie dokumentacji.
-
-- **AI:** Użycie Gemini przy projektowaniu struktury `create_app()`, stworzeniu rozwiązań w pytest oraz weryfikacji błędów. Test i analiza kodu została sprawdzona lokalnie.
+- Wkład każdej osoby: Bartosz Winczowski - implementacja struktury modularnego monolitu, SQL, cache, testów integracyjnych i dokumentacji.
+- AI: Gemini, pomoc przy projektowaniu struktury aplikacji, rozwiązywaniu problemów z izolacją testów w pytest oraz weryfikacji błędów. Weryfikacja: kod oraz testy zostały uruchomione i zweryfikowane lokalnie.   
+- Kolejny etap pierwszej i planowanej drugiej usługi: Rozwój i integracja `notification-service` jako niezależnej mikrousługi komunikującej się przez HTTP przy zachowaniu obsługi `department_id` bezpośrednio w `report-service`.
