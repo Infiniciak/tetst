@@ -1,119 +1,148 @@
-## IT Report Service - Lab 3
+## Etap LAB4 — konfiguracja bramki API (API Gateway)
 
-### Usługi i granice odpowiedzialności
+### Autorzy i ciągłość projektu z LAB1–LAB3
 
-| Usługa | Odpowiedzialność | Właściciel danych | Nazwa w Eurece | Port |
-|---|---|---|---|---:|
-| REPORT-SERVICE | Zarządzanie raportami/zgłoszeniami, walidacja Pydantic, zapis i odczyt danych oraz obsługa cache Redis. | REPORT-SERVICE (baza danych + cache) | REPORT-SERVICE | 8101 |
-| NOTIFICATION-SERVICE | Przyjmowanie, przechowywanie i udostępnianie powiadomień o zdarzeniach dotyczących zgłoszeń oraz komunikacja z usługami przez odnajdywanie po nazwie w Eurece. | NOTIFICATION-SERVICE (rejestr/pamięć powiadomień) | NOTIFICATION-SERVICE | 8102 |
+- Autorzy i indywidualny wkład każdej osoby w parze:
+Bartosz Winczowski: konfiguracja gateway/main.py, weryfikacja współpracy z REPORT-SERVICE, NOTIFICATION-SERVICE i Eureka Server oraz napisanie i uruchomienie testów integracyjnych test_gateway_integration.py.
+- Temat projektu oraz zachowane komponenty z LAB1–LAB3 (pierwsza usługa z bazą SQLite i cache Redis, druga usługa, Eureka Server):
+    - **API Gateway (`gateway/main.py`, port `8080`):** przyjmuje ruch zewnętrzny, kieruje zapytania do usług po nazwie w Eurece (z lokalnym fallbackiem), usuwa prefiks `/api` i dodaje nagłówek `X-Gateway: lab4`. Nie przechowuje stanu ani logiki domenowej.
+    - **REPORT-SERVICE (`app/main.py`, port `8101`):** zarządza zgłoszeniami w SQLite, prowadzi `cache-aside` w Redis i waliduje dane w Pydantic. Dla `GET /reports/{id}/notifications` odpytuje `NOTIFICATION-SERVICE` przez Eurekę.
+    - **NOTIFICATION-SERVICE (`notification_service/app/main.py`, port `8102`):** • przechowuje powiadomienia i udostępnia je przez HTTP. Dla `GET /departments/{department_id}` odpytuje `REPORT-SERVICE` (`/reports`) przez Eurekę.
+    - **Eureka Server (port `8761`):** przechowuje rejestr aktywnych instancji (UP) i odpowiada za Service Discovery dla bramki oraz usług.
+    - **Redis (port `6379`):** przechowuje wpisy cache-aside dla REPORT-SERVICE.
 
-### Konfiguracja i uruchomienie
+- Dodane i zmodyfikowane pliki w repozytorium:
+    - **gateway/main.py**
+    - **tests/test_gateway_integration.py**
+    - **compose.yaml**
 
-- **Python:** `3.14`
-- **Zależności:**
-  - `fastapi>=0.115,<1.0` — framework webowy i obsługa cyklu życia usług (`REPORT-SERVICE`, `NOTIFICATION-SERVICE`).
-  - `pydantic>=2.9,<3.0` — walidacja schematów danych wejściowych i wyjściowych.
-  - `starlette>=0.40,<0.48` — warstwa ASGI / obsługa żądań i odpowiedzi HTTP pod spodem FastAPI.
-  - `uvicorn[standard]>=0.30,<1.0` — serwer uruchamiający aplikacje FastAPI.
-  - `httpx>=0.27,<1.0` — klient HTTP używany do wywołań między usługami z kontrolą czasu oczekiwania oraz w testach integracyjnych.
-  - `SQLAlchemy>=2.0,<2.1` — obsługa trwałej bazy danych (ORM i sesje).
-  - `redis>=5,<7` — obsługa pamięci podręcznej (`cache`) i jej unieważniania.
-  - `pytest>=8,<10` — uruchamianie testów jednostkowych i integracyjnych.
-  - `py-eureka-client==0.13.3` — klient rejestracji i odnajdywania usług w Eureka Server.
-- **Adres Eureka Server:** `http://127.0.0.1:8761`
-- **Konfiguracja każdej instancji:**
-  - `REPORT-SERVICE`: `EUREKA_SERVER_URL=http://127.0.0.1:8761`, `SERVICE_NAME=REPORT-SERVICE`, `SERVICE_PORT=8101`
-  - `NOTIFICATION-SERVICE`: `EUREKA_SERVER_URL=http://127.0.0.1:8761`, `SERVICE_NAME=NOTIFICATION-SERVICE`, `SERVICE_PORT=8102`
-- **Komendy uruchomienia i testów:**
-  - **`REPORT-SERVICE`:**
-    ```powershell
-    $env:EUREKA_SERVER_URL = "http://127.0.0.1:8761"
-    $env:SERVICE_NAME = "REPORT-SERVICE"
-    $env:SERVICE_PORT = "8101"
-    $env:PYTHONPATH = "."
-    .\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8101
-    ```
-  - **`NOTIFICATION-SERVICE`:**
-    ```powershell
-    $env:EUREKA_SERVER_URL = "http://127.0.0.1:8761"
-    $env:SERVICE_NAME = "NOTIFICATION-SERVICE"
-    $env:SERVICE_PORT = "8102"
-    $env:PYTHONPATH = "."
-    .\.venv\Scripts\python.exe -m uvicorn notification_service.app.main:app --port 8102
-    ```
-  - **Uruchomienie testów automatycznych:**
-    ```powershell
-    $env:PYTHONPATH = "."
-    .\.venv\Scripts\python.exe -m pytest -q
-    ```
-- **Wybrany lokalny sposób uruchomienia rejestru:** Maven / Java (`eureka-server\pom.xml` w katalogu `lab3`) — uruchamianie lokalnego serwera Eureka na porcie `8761` z użyciem Mavena / Javy (bez `docker compose` w `lab3`).
-- **Połączenie cyklu życia klienta Eureki z zasobami LAB2:** Klient `py-eureka-client` inicjalizuje rejestrację i odświeżanie wpisu podczas startu aplikacji FastAPI, po zainicjowaniu połączeń i zasobów z LAB2, a przy zamykaniu aplikacji zatrzymuje klienta/wyrejestrowuje instancję i zamyka połączenia z zasobami w sposób uporządkowany bez utraty danych w bazie.
+Bramka działa w `gateway/main.py` (FastAPI + `httpx`), nie w Spring Cloud Gateway (`application.yml`). Zapisy `lb://...` i `StripPrefix` w tabeli to odpowiedniki pojęciowe.
 
-### Kontrakt komunikacji między usługami
+### API udostępniane przez bramkę i podział odpowiedzialności
 
-- **Usługa wywołująca:** `REPORT-SERVICE`
-- **Nazwa logiczna odnajdywanej usługi:** `NOTIFICATION-SERVICE`
-- **Metoda i ścieżka HTTP:** `GET /reports/{id}/notifications`
-- **Wywołanie wewnętrzne:** `do_service(app_name="NOTIFICATION-SERVICE", service_path="/notifications", return_type="json", timeout=3)`
-- **Dane wejściowe i odpowiedź:**
-  - **Wejście:** identyfikator zgłoszenia `id` w ścieżce.
-  - **Odpowiedź:** `200 OK` (JSON z `report_id` i powiązanymi powiadomieniami) lub `404 Not Found` (brak zgłoszenia o podanym `id` w `REPORT-SERVICE`).
-- **Sposób obsługi błędów zależności:** Przy niedostępności `NOTIFICATION-SERVICE`, błędzie połączenia lub przekroczeniu czasu `REPORT-SERVICE` łapie wyjątek i zwraca `503 Service Unavailable`, zachowując `200 OK` na własnym `/health`.
-- **Timeout wywołania:** `timeout=3` (`3 s`) ogranicza czekanie na partnera, żeby wolna zależność nie blokowała wątku/workerów usługi wywołującej.
-- **Diagram rejestracji i żądania biznesowego:**
-
-  ```text
-  1. Rejestracja i odświeżanie (heartbeat / pobieranie rejestru):
-     REPORT-SERVICE (:8101)       ──[register / heartbeat]──> Eureka Server (:8761)
-     NOTIFICATION-SERVICE (:8102) ──[register / fetch]──────> Eureka Server (:8761)
-
-  2. Żądanie biznesowe:
-     Klient ──[GET /reports/{id}/notifications]──> REPORT-SERVICE (:8101)
-     ├─> odczyt / cache ──> SQLite / Redis
-     ├─> szuka NOTIFICATION-SERVICE w lokalnym rejestrze
-     └─> GET /notifications ──> NOTIFICATION-SERVICE (:8102)
-  ```
-
-### Wyniki weryfikacji
-
-| Scenariusz | Stan początkowy i żądanie | Oczekiwany wynik | Wynik rzeczywisty | Przywrócenie stanu |
+| Metoda i ścieżka klienta (`:8080`) | Identyfikator trasy (`id`) | Usługa docelowa w Eurece (`uri`) | Ścieżka wewnętrzna po `StripPrefix` | Właściciel danych i uzasadnienie udostępnienia |
 |---|---|---|---|---|
-| Rejestracja | Uruchomienie rejestru i obu usług | Obie instancje `UP` | W panelu Eureki (`127.0.0.1:8761`) widoczne są `REPORT-SERVICE` oraz `NOTIFICATION-SERVICE` ze statusem `UP` | Środowisko aktywne, brak zmian wymagających cofania |
-| Odnajdywanie | Wywołanie przepływu dla znanego zasobu | `200` z danymi zależnej usługi | Odpowiedź `200 OK` zawierająca dane z `NOTIFICATION-SERVICE` oraz powiązane dane pobrane z `REPORT-SERVICE`. | Brak zmian wymagających przywracania. |
-| Brak zasobu | Wywołanie nieistniejącego ID | `404` | Odpowiedź `404 Not Found` zwracana przy odpytaniu o nieistniejący identyfikator zasobu. | Brak zmian wymagających przywracania. |
-| Awaria zależności | Zatrzymanie usługi wywoływanej, ponowienie żądania | `503`; health wywołującej nadal `200` | Zatrzymanie `NOTIFICATION-SERVICE`, `REPORT-SERVICE` zwraca `503` (i `/health` na `REPORT-SERVICE` zostaje `200`). | Ponowne uruchomienie `NOTIFICATION-SERVICE` |
-| Ponowne uruchomienie usługi wywoływanej | Restart zatrzymanej usługi, odświeżenie rejestru klienta | Ponownie `200` z danymi | Po ponownym uruchomieniu `NOTIFICATION-SERVICE` i odświeżeniu wpisów w rejestrze żądanie ponownie zwraca `200 OK` z danymi. | Środowisko aktywne (obie usługi działają), brak zmian wymagających cofania. |
-| Testy automatyczne | `pytest` bez Eureka Server | Testy z atrapą (`MemoryRedis`, `AsyncMock`), w tym `404` i `503` | Zestaw testów w `pytest` przechodzi bez uruchomionego Eureka Server (`24 passed`) | Brak modyfikacji trwałej bazy lub cache. |
+| `GET`, `POST` `/api/reports` oraz `GET`, `POST`, `PUT`, `PATCH`, `DELETE` `/api/reports/{path}` | `reports` | `lb://REPORT-SERVICE` | /reports, /reports/{path} | REPORT-SERVICE (zarządzanie zgłoszeniami, bazą danych i  cache). Udostępnione dla końcowego klienta. |
+| `GET`, `POST` `/api/notifications` oraz `GET`, `POST`, `PUT`, `PATCH`, `DELETE` `/api/notifications/{path}` | `notifications` | `lb://NOTIFICATION-SERVICE` | /notifications, /notifications/{path} | NOTIFICATION-SERVICE (Obsługa zdarzeń i powiadomień). Udostępnione dla końcowego klienta przez bramkę. |
 
-Należy wskazać co najmniej cztery własne testy LAB3 oraz wynik wcześniejszych testów LAB1 i LAB2. Dla odmiennego mapowania błędów należy podać uzasadnienie wynikające z kontraktu.
-Własne testy:
-1. `test_report_notification_integration_success` — tworzy zgłoszenie (`201`) i pobiera powiadomienia (`200`), sprawdzając wywołanie `do_service(app_name="NOTIFICATION-SERVICE", service_path="/notifications", return_type="json", timeout=3)`.
-2. `test_report_notification_integration_failure` — przy wyjątku z `do_service(...)` zwraca `503 Service Unavailable` z komunikatem o błędzie połączenia z `NOTIFICATION-SERVICE`.
-3. `test_report_notifications_missing_report_returns_404` — dla nieistniejącego `report_id` zwraca `404` lokalnie, bez wywołania `do_service(...)`.
-4. `test_health_stays_200_when_notification_service_fails` — przy awarii `NOTIFICATION-SERVICE` (`503`) własny endpoint `/health` w `REPORT-SERVICE` nadal zwraca `200`.
+- Endpointy pozostawione wyłącznie wewnątrz usług (nieudostępnione w bramce) wraz z uzasadnieniem:
+    - Techniczne endpointy /health, /docs oraz /openapi.json poszczególnych usług nie posiadają tras w bramce, aby nie ujawniać wewnętrznej struktury technicznej. Interaktywna dokumentacja dostępna jest bezpośrednio na portach usług (8101, 8102)
+- Podział odpowiedzialności pomiędzy API Gateway, Eureka Server oraz dwie usługi domenowe (właściciele danych, cache i reguły biznesowej):
+    - **API Gateway: Przyjmowanie żądań klienta, odnajdywanie usług w Eurece (z fallbackiem), zdejmowanie prefiksu `/api` i dodawanie nagłówka `x-gateway: lab4`. Brak bazy danych i logiki domenowej.
+    - **Eureka Server: Przechowywanie rejestru aktywnych instancji.
+    - **Mikrousługi: Właściciele baz danych , cache (Redis) oraz reguł biznesowych i walidacji.
+    - **BFF (Backend for Frontend):** bramka szyta pod konkretny typ klienta (np. mobile vs web), która składa i przycina dane pod ekran. `gateway/main.py` nie jest BFF, bo oddaje odpowiedzi usług 1:1.
+- Uzasadnienie limitów `connect-timeout` i `response-timeout` względem limitu wywołania usługa–usługa z LAB3:
+    - **Limity w bramce (connect-timeout: 1000ms, GATEWAY_TIMEOUT_SECONDS: 5s) są dłuższe niż limit wywołania usługa–usługa (timeout=3s w NOTIFICATION-SERVICE -> REPORT-SERVICE), co pozwala usłudze zależnej obsłużyć błąd i zwrócić kontrolowany status 503 zanim bramka przerwie połączenie.
+- Diagram przepływu żądania przez bramkę, odnajdywania w Eurece, komunikacji między usługami oraz dostępu do SQLite i Redis:
+    Klient HTTP -> API Gateway (:8080) --[Eureka / :8101]--> REPORT-SERVICE (:8101) <-> SQLite / Redis
+                                                             Eureka, /notifications ------------------> NOTIFICATION-SERVICE (:8102)
+                                  --[Eureka / :8102]--> NOTIFICATION-SERVICE (:8102) --[HTTP]--> SQLite
+                                                             Eureka, /reports ------------------> REPORT-SERVICE (:8101)
 
-Wynik wcześniejszych testów LAB1 i LAB2:
-`.\.venv\Scripts\python.exe -m pytest -q` daje łącznie `24 passed` (w tym `tests/test_report_service.py`: `5`, `tests/test_reports.py`: `8`, `tests/test_storage.py`: `7` — walidacja Pydantic, CRUD w SQLite oraz `MISS`/`HIT` i unieważnianie w Redis przechodzą bez regresji).
+### Uruchomienie, weryfikacja i zatrzymanie środowiska
 
-Uzasadnienie mapowania błędów wynikające z kontraktu:
-- `404 Not Found` — brak zgłoszenia w `REPORT-SERVICE`; żądanie kończy się lokalnie przed wywołaniem partnera.
-- `503 Service Unavailable` — niedostępność `NOTIFICATION-SERVICE`, błąd połączenia lub przekroczenie `timeout=3`; `REPORT-SERVICE` nie wisi i zachowuje własne `/health` (`200`).
+- Wersje narzędzi (Python, JDK, Apache Maven, użyte biblioteki):
+    - **Python 3.12**
+    - **JDK 21**
+    - **Apache Maven**
+    - **FastAPI**
+    - **Uvicorn**
+- Zestaw wymaganych procesów, ich katalogi robocze, porty oraz zmienne środowiskowe:
+    - **Redis** (localhost:6379), /lab4, compose.yaml
+    - **Eureka Server** (localhost:8761), /lab4/eureka-server, compose.yaml
+    - **REPORT-SERVICE** (localhost:8101), /lab4/app, EUREKA_SERVER_URL, SERVICE_NAME, SERVICE_PORT, PYTHONPATH
+    - **NOTIFICATION-SERVICE** (localhost:8102), /lab4/notification_service, EUREKA_SERVER_URL, SERVICE_NAME, SERVICE_PORT, PYTHONPATH
+    - **API Gateway** (localhost:8080), /lab4/gateway, EUREKA_SERVER_URL, SERVICE_NAME, SERVICE_PORT, PYTHONPATH
+- Polecenia uruchomienia procesów we właściwej kolejności:
+`1.` **Eureka i Redis:**
+   ```powershell
+  docker compose up --build -d
+```
+
+`2.` **REPORT-SERVICE:**
+
+ ```powershell
+$env:EUREKA_SERVER_URL = 'http://127.0.0.1:8761'
+$env:SERVICE_NAME = 'REPORT-SERVICE'
+$env:SERVICE_PORT = '8101'
+$env:PYTHONPATH = "."
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8101
+```
+
+`3.` **NOTIFICATION-SERVICE:**
+
+ ```powershell
+$env:EUREKA_SERVER_URL = 'http://127.0.0.1:8761'
+$env:SERVICE_NAME = 'NOTIFICATION-SERVICE'
+$env:SERVICE_PORT = '8102'
+$env:PYTHONPATH = "."
+.\.venv\Scripts\python.exe -m uvicorn notification_service.app.main:app --port 8102
+```
+
+`4.` **API Gateway:**
+ ```powershell
+$env:EUREKA_SERVER_URL = 'http://127.0.0.1:8761'
+$env:SERVICE_NAME = "API-GATEWAY"
+$env:SERVICE_PORT = "8080"
+$env:PYTHONPATH = "."
+.\.venv\Scripts\python.exe -m uvicorn gateway.main:app --port 8080
+```
+
+- Sposób przygotowania danych testowych bez kasowania bazy danych projektu:
+Testy nie czyszczą głównej bazy projektu: testy jednostkowe i komponentowe używają tymczasowego SQLite (`tmp_path`) oraz atrap (`MemoryRedis`, `AsyncMock`), a testy przez bramkę tworzą własne rekordy przez `POST /api/reports` i odczytują je po zwróconym id.
+- Polecenie uruchomienia dotychczasowych testów jednostkowych (LAB1–LAB3):
+ $env:PYTHONPATH = "."
+.\.venv\Scripts\python.exe -m pytest --ignore=tests/test_gateway_integration.py -q
+
+- Polecenie uruchomienia testów integracyjnych przechodzących przez bramkę (LAB4):
+$env:PYTHONPATH = "."
+.\.venv\Scripts\python.exe -m pytest tests/test_gateway_integration.py -q
+- Polecenia poprawnego zatrzymania procesów:
+ - **Uvicorn**: skrót Ctrl + C
+ - **Eureka, Redis**: docker compose down
+
+### Wyniki weryfikacji i eksperymentów awarii
+
+| Scenariusz | Żądanie i stan procesów | Oczekiwany wynik | Rzeczywisty status, treść i nagłówki (`X-Gateway`, `X-Cache`) | Wniosek techniczny |
+|---|---|---|---|---|
+| Odczyt z pierwszej usługi przez bramkę (MISS → HIT) | GET /api/reports/1 (dwukrotnie) | `200 OK`, nagłówki bramki i cache | `200 OK`, `x-gateway: lab4`, `X-Cache: MISS` (1. wywołanie) / `HIT` (2. wywołanie). | Bramka zachowuje nagłówki diagnostyczne warstwy cache |
+| Zapis nowego zgłoszenia i pierwszy odczyt | POST /api/reports -> GET /api/reports/{id} | `201 Created`, potem `200 OK` | `201 Created` / `200 OK`, `x-gateway: lab4`, pierwszy `GET` daje `X-Cache: MISS` | Nowy rekord trafia do SQLite, a pierwszy odczyt po `id` wypełnia Redis |
+| Unieważnienie cache przy usunięciu | `GET /api/reports/{id}` (`HIT`) -> `DELETE /api/reports/{id}` -> `GET` | Stary wpis znika z Redis | Kolejny `GET` zwraca `404`, `x-gateway: lab4` | Mutacja usuwa klucz z cache zamiast zwracać nieaktualne dane |
+| Błąd walidacji (`422`) | `POST /api/reports` z `department_id: 0` | `422 Unprocessable Entity` | `422`, `x-gateway: lab4`, `{"detail": [...]}` | Bramka przekazuje błędy walidacji Pydantic bez zmiany treści |
+| Konflikt reguły biznesowej (`409`) | Powtórzony `POST /api/reports` dla aktywnego zgłoszenia | `409 Conflict` | `409`, `x-gateway: lab4`, `{"detail": "..."}` | Reguła duplikatu działa identycznie przez bramkę i bezpośrednio |
+| Odczyt z drugiej usługi przez bramkę | GET /api/notifications | `200 OK`, lista powiadomień | `200 OK`, `x-gateway: lab4`, lista JSON | Trasa `/api/notifications` trafia do `NOTIFICATION-SERVICE` po zdjęciu `/api` |
+| Brak zasobu (`404` / `422` z usługi) vs brak trasy (`404` z bramki) | GET /api/reports/UNKNOWN vs GET /not-a-route | Różne źródła i nagłówki | Z usługi: `404` lub `422`, `x-gateway: lab4`; z bramki: `404`, brak `x-gateway` | `x-gateway: lab4` odróżnia odpowiedź usługi od braku trasy w bramce |
+| Błędna transformacja ścieżki (podwójny prefiks) | Przekazanie `/api/reports/...` bez zdjęcia `/api` (symulacja błędu `StripPrefix`) | `404 Not Found` z usługi | `404`, `x-gateway: lab4` | Nagłówek `x-gateway: lab4` odróżnia błąd mapowania ścieżki od braku trasy w bramce (`404` bez nagłówka) |
+| Zatrzymana druga usługa | GET /api/notifications przy zgaszonym NOTIFICATION-SERVICE | 503 Service Unavailable | 503, x-gateway: lab4, komunikat błędu połączenia | Wyłączenie usługi blokuje jej trasy; /api/reports działa dalej. |
+| Zatrzymana zależność w wywołaniu usługa–usługa | GET /api/reports/{id}/notifications przy zgaszonym NOTIFICATION-SERVICE | 503 Service Unavailable | 503, x-gateway: lab4, {"detail": "..."} | Błąd partnera jest łapany i zamieniany na 503 przed limitem GATEWAY_TIMEOUT_SECONDS |
+| Ponowne uruchomienie zatrzymanej usługi i odświeżenie rejestru | Ponowny start usługi i powtórzenie żądania | Powrót 200 OK bez restartu bramki | 200 OK po ok. 10–30 s na odświeżenie rejestru Eureki | Bramka wykrywa powrót instancji dzięki okresowemu odświeżaniu lokalnej kopii rejestru. |
+| Zatrzymany proces `API Gateway` | Żądanie na port 8080 | Odmowa połączenia | Connection refused (ERR_CONNECTION_REFUSED) na porcie 8080 | Bramka jest pojedynczym punktem wejścia; jej zatrzymanie blokuje ruch zewnętrzny mimo działania samych usług (8101, 8102). |
+
+- Wykaz co najmniej czterech własnych testów integracyjnych (nazwy funkcji testowych i sprawdzane asercje):
+    - test_gateway_process_health: GET /health -> status 200 i {"status": "ok", "service": "API-GATEWAY"}.
+    - test_report_route_and_header: GET /api/reports/1 z JWT -> x-gateway == "lab4", status w {200, 404, 422, 503} oraz klucz "id" przy 200.
+    - test_notification_route_and_header: GET /api/notifications z JWT -> x-gateway == "lab4" i status w {200, 404, 503} (routing do NOTIFICATION-SERVICE, bez wywołania usługa–usługa).
+    - test_domain_404_or_422_is_forwarded: GET /api/reports/UNKNOWN_ID z JWT -> x-gateway == "lab4", status w {404, 422, 503} i klucz "detail" w JSON.
+    - test_unknown_route_is_not_forwarded: GET /not-a-route -> status 404 i brak nagłówka x-gateway.
+
+- Zaobserwowane opóźnienia aktualizacji rejestru oraz ograniczenia zastosowanego rozwiązania:
+Opóźnienia rejestru Eureki: po starcie lub zatrzymaniu usługi zmiana widoczności trwa zwykle ok. 10–30 s. W oknie przejściowym bramka może kierować ruch pod nieaktualny adres i zwracać `503` (a przy pustym wpisie w rejestrze używa `FALLBACK_URLS`).
+
+Ograniczenia rozwiązania:
+
+Brak Circuit Breaker i Retry: pojedyncza awaria połączenia lub timeout (`GATEWAY_TIMEOUT_SECONDS`, domyślnie `5.0 s`) od razu kończy się odpowiedzią `503`.
+Jeden egzemplarz bramki i Eureki: działa po jednej instancji bramki i Eureki, a `_resolve_service_base_url` czyta prywatny atrybut `_EurekaClient__applications` (przy zmianie w bibliotece ruch przechodzi na `FALLBACK_URLS`).
+Brak weryfikacji auth na samej bramce: bramka nie sprawdza tokenów ani kluczy — przekazuje nagłówki dalej. Dostęp do :8080 pozwala wysłać żądanie, ale bez ważnego JWT lub X-API-Key usługi odrzucają je kodem 401.
+Brak TLS i otwarte porty usług: bramka nie szyfruje ruchu, a `:8101` i `:8102` dalej odpowiadają bezpośrednio (wszystko działa wyłącznie na `127.0.0.1`).
 
 
-### Ograniczenia i dokumentacja
+### Wykorzystana dokumentacja techniczna (EK_03) i użycie AI
 
-- zachowanie po niedostępności usługi lub rejestru:
-jeśli `NOTIFICATION-SERVICE` jest zatrzymany, `REPORT-SERVICE` odpowiada `503`, ale sam działa dalej. Gdy chwilowo nie odpowiada sam `Eureka Server`, usługi korzystają ze swojej lokalnej kopii rejestru, dopóki nie wygaśnie dzierżawa lub nie trzeba będzie odnaleźć nowych instancji.
-- obserwacja wpisu po zatrzymaniu usługi i wpływ lokalnej kopii rejestru:
-po wyłączeniu usługi wpis w Eurece nie znika od razu, tylko utrzymuje się do czasu wygaśnięcia dzierżawy, a lokalna kopia rejestru u klientów odświeża się cyklicznie. W tym czasie stany w rejestrze i u klientów mogą chwilowo się różnić.
-- dwa wykorzystane źródła dokumentacji i sprawdzone wersje:
-Dokumentacja klienta `Eureka` (`0.13.3`) — rejestracja instancji, wysyłanie heartbeat i pobieranie rejestru po nazwie usługi.
-Dokumentacja `FastAPI` (`>=0.115,<1.0`) oraz `httpx` (`>=0.27,<1.0`) — cykl życia aplikacji, wywołania HTTP z limitem czasu i mapowanie kodów błędów HTTP.
-- problem rozwiązany na podstawie każdego źródła i sposób sprawdzenia:
-na podstawie dokumentacji klienta `Eureka` uporządkowano start i zatrzymanie klienta w cyklu życia aplikacji i odnajdywanie NOTIFICATION-SERVICE po nazwie (sprawdzone w panelu `http://127.0.0.1:8761`) i podczas testów awarii/restartu, a na podstawie dokumentacji `FastAPI` i `httpx` ustawiono limit czasu wywołania i kody odpowiedzi błędów zależności (sprawdzone w `pytest` oraz żądaniami HTTP).
-- sposób weryfikacji sugestii AI:
-podpowiedzi AI dotyczące obsługi klienta rejestru, błędów zależności i testów z atrapami weryfikowano pod kątem zgodności z nazwami usług, portami oraz uruchamiano w pytest i lokalnym środowisku.
+| Źródło oficjalnej dokumentacji i wersja | Rozwiązywany problem | Zastosowana konfiguracja lub rozwiązanie | Sposób weryfikacji działania |
+|---|---|---|---|
+| HTTPX — QuickStart & Client (`httpx>=0.27,<1.0`) | Przekazywanie żądań z bramki oraz wysyłanie zapytań w testach z limitem czasu i kontrolą nagłówków. | `httpx.AsyncClient(timeout=TIMEOUT_SECONDS, trust_env=False)` w `gateway/main.py` i `httpx.Client(base_url=GATEWAY_URL, timeout=10.0, trust_env=False)` w `tests/test_gateway_integration.py`. | `pytest tests/test_gateway_integration.py -q` — sprawdzenie `x-gateway == "lab4"`, statusów `200`/`404`/`422`/`503` i `detail`. |
+| `py-eureka-client==0.13.3` | Rejestracja bramki w Eurece (`:8761`) i odczyt aktywnej instancji `UP` po nazwie usługi. | `EurekaClient(eureka_server=..., eureka_context="/eureka", ...)` w `lifespan` oraz `_resolve_service_base_url` z `FALLBACK_URLS` i `503`. | Podgląd instancji pod `http://127.0.0` oraz żądania przez `:8080` przy działającej i zatrzymanej usłudze. |
 
-### Wkład autorów
-
-- osoba 1 (Bartosz Winczowski): konfiguracja rejestracji i odnajdywania usług w `REPORT-SERVICE` i `NOTIFICATION-SERVICE`, obsługa komunikacji między usługami, limitów czasu i błędów zależności, przygotowanie testów LAB3 oraz weryfikacja testów LAB1–LAB2 i dokumentacji.
+- Zakres wykorzystania narzędzi AI oraz sposób samodzielnej weryfikacji wygenerowanych fragmentów (albo „nie korzystano”):
+Wykorzystanie AI do przerobienia struktury pliku gateway/main.py, szablonu testów integracyjnych oraz ustrukturyzowania dokumentacji. Kod został zweryfikowany przez wykonanie zestawu testów integracyjnych pytest i testów manualnych przez curl.
