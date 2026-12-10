@@ -1,115 +1,129 @@
-# IT Report Service — LAB2
+## Etap LAB3 — rejestracja i odnajdywanie usług
 
-Uzupełnienie dla Lab 1. Celem serwisu jest obługa zgłoszeń IT z zastosowaniem bazy danych SQL oraz warstwy pamięci podręcznej cache o nazwie Redis, stosującacą mechanizm *cache-aside*.
+### Usługi i granice odpowiedzialności
 
-## Zmiany i decyzje
+| Usługa | Odpowiedzialność | Właściciel danych | Nazwa w Eurece | Port |
+|---|---|---|---|---:|
+| REPORT-SERVICE | Zarządzanie raportami/zgłoszeniami, walidacja Pydantic, zapis i odczyt danych oraz obsługa cache Redis. | REPORT-SERVICE (baza danych + cache) | REPORT-SERVICE | 8101 |
+| NOTIFICATION-SERVICE | Przyjmowanie, przechowywanie i udostępnianie powiadomień o zdarzeniach dotyczących zgłoszeń oraz komunikacja z usługami przez odnajdywanie po nazwie w Eurece. | NOTIFICATION-SERVICE (rejestr/pamięć powiadomień) | NOTIFICATION-SERVICE | 8102 |
 
-- **Co zachowano z LAB1:** Model Pydantic, endpointy dla API, logika biznesowa, odpowiedzi HTTP
-- **Co zmieniono i dlaczego:** Zamiana tymczasowej bazy RAM w bazę SQLite używaną przez SQLAlchemy, co umożliwia niezależność operacji. Dodanie warstwy pamięci podręcznej Redis w celu przyspieszenia odczytu zasobów.
-- **Właściciel danych oraz granice drugiej usługi:** `Report Service` jest właścicielem danych zgłoszeń i przechowuje `department_id` bezpośrednio jako pole liczbowe w tabeli `reports` (bez odpytywania zewnętrznej usługi działów), a komunikacja z drugą usługą odbywa się poprzez powiadomienia wysyłane do `Notification Service` (z uwzględnieniem `department_id` w treści powiadomienia).
-- **Model tabel, klucze, powiązania i ograniczenia:** Tabela `reports` zawierająca klucz główny `id` z opcją autoinkrementacji, pola tekstowe oraz ograniczeniem `unique=True` na kolumnie `description` w celu zapewnieniau unikalności opisu.
-- **Zachowana reguła biznesowa, operacja dozwolona i odrzucona:** 
-    - Nowe zgłoszenie otrzymuje automatycznie status `unsolved`. 
-    - Próba dodania zgłoszenia z istniejącym opisem skutkuje  odrzuceniem operacji z kodem `409 Conflict` bez modyfikacji stanu bazy.
-- **Odczyt objęty cache, uzasadnienie, dopuszczalna nieaktualność:** 
-    - Odczyt szczegółów zgłoszenia dla `GET /reports/{id}`. 
-    - Uzasadnienie: czestę wykonywanie operacji odczytu pojedynczego zasobu, a dopuszczalna nieaktualność danych jest ograniczona czasem TTL.
-- **Prefiks, klucz, TTL, unieważnianie po zapisie:** 
-    - **Prefiks**: `$env:CACHE_PREFIX`: `lab2:131534:report`
-    - **Klucz**: `{prefiks}:report:{id}`
-    - **TTL**: domyślnie `60` sekund
-    - **Unieważnienie**: operacja modyfikacji lub usunięcia zasobu powoduje usunięcie klucza z Redis.
+### Konfiguracja i uruchomienie
 
-## Uruchomienie
+- wersja Pythona i zależności:
+-Python 3.14
+-fastapi>=0.115,<1.0 — framework webowy i obsługa cyklu życia usług (REPORT-SERVICE, NOTIFICATION-SERVICE),
+-uvicorn[standard]>=0.30,<1.0 — serwer uruchamiający aplikacje FastAPI,
+-py-eureka-client==0.13.3 — klient rejestracji i odnajdywania usług w Eureka Server,
+-httpx>=0.27,<1.0 — klient HTTP używany do wywołań między usługami z kontrolą czasu oczekiwania oraz w testach integracyjnych,
+-pydantic>=2.0 — walidacja schematów danych wejściowych i wyjściowych,
+-SQLAlchemy>=2.0,<2.1 — obsługa trwałej bazy danych,
+-redis>=5,<7 — obsługa pamięci podręcznej (cache) i jej unieważniania,
+-pytest>=8,<10 — uruchamianie testów jednostkowych i integracyjnych.
+- adres Eureka Server: http://127.0.0.1:8761
+- konfiguracja każdej instancji:
+REPORT-SERVICE: 
+EUREKA_SERVER_URL=http://127.0.0.1:8761, 
+SERVICE_NAME=REPORT-SERVICE, 
+SERVICE_PORT=8101.
 
-Python minimum 3.12+, PowerShell, Docker
+NOTIFICATION-SERVICE: 
+EUREKA_SERVER_URL=http://127.0.0.1:8761, 
+SERVICE_NAME=NOTIFICATION-SERVICE, 
+SERVICE_PORT=8102
+- komendy uruchomienia i testów:
+REPORT-SERVICE:
 
-Do uruchomienia w tym katalogu:
-
-
-### 1. Środowisko i testy (atrapa MemoryRedis, bez Dockera)
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:EUREKA_SERVER_URL = "http://127.0.0.1:8761"
+$env:SERVICE_NAME = "REPORT-SERVICE"
+$env:SERVICE_PORT = "8101"
+$env:PYTHONPATH = "."
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8101
+```
+NOTIFICATION-SERVICE:
+```powershell
+$env:EUREKA_SERVER_URL = "http://127.0.0.1:8761"
+$env:SERVICE_NAME = "NOTIFICATION-SERVICE"
+$env:SERVICE_PORT = "8102"
+$env:PYTHONPATH = "."
+.\.venv\Scripts\python.exe -m uvicorn notification_service.app.main:app --port 8102
+```
+Uruchomienie testów automatycznych:
+```powershell
 $env:PYTHONPATH = "."
 .\.venv\Scripts\python.exe -m pytest -q
 ```
+- wybrany lokalny sposób uruchomienia rejestru (Maven albo Docker):
+Docker (docker compose up -d), pozwala uruchamiać rejestr Eureki w izolowanym kontenerze obok lokalnych zależności z wcześniejszych etapów bez potrzeby ręcznego budowania i uruchamiania serwera przez Maven w każdym etapie pracy.
+- połączenie cyklu życia klienta Eureki z zasobami LAB2:
+Klient `py-eureka-client` inicjalizuje rejestrację i odświeżanie wpisu podczas startu aplikacji FastAPI, po zainicjowaniu połączeń i zasobów z LAB2, a przy zamykaniu aplikacji zatrzymuje klienta/wyrejestrowuje instancję i zamyka połączenia z zasobami w sposób uporządkowany bez utraty danych w bazie.
 
-### 2. Redis (lokalnie na 127.0.0.1:6379)
-```powershell
-docker run --name lab2-redis -p 127.0.0.1:6379:6379 -d redis:7-alpine
-```
+### Kontrakt komunikacji między usługami
 
-### 3. Zmienne środowiska przed startem API
-```powershell
-$env:DATABASE_URL = 'sqlite:///./app.db'
-$env:REDIS_URL = 'redis://127.0.0.1:6379/0'
-$env:CACHE_PREFIX = 'lab2:131534:report'
-$env:CACHE_TTL_SECONDS = '60'
-$env:NOTIFICATION_SERVICE_URL = 'http://127.0.0.1:8102/notifications'
-```
+- usługa wywołująca: `REPORT-SERVICE` 
+- nazwa logiczna odnajdywanej usługi: `NOTIFICATION-SERVICE`
+- metoda i ścieżka HTTP: `GET /reports/{id}/notifications`
+- Wywołanie wewnętrzne: `do_service(app_name="NOTIFICATION-SERVICE", service_path="/notifications", return_type="json", timeout=3)`
+- dane wejściowe i odpowiedź:
+Wejście: identyfikator zgłoszenia id w ścieżce
+Odpowiedz: 
+200 OK: JSON z report_id i powiązanymi powiadomieniami.
+404 Not Found: brak zgłoszenia o podanym id w REPORT-SERVICE.
+- sposób obsługi błędów zależności:
+przy niedostępności NOTIFICATION-SERVICE, błędzie połączenia lub przekroczeniu czasu REPORT-SERVICE łapie wyjątek i zwraca 503 Service Unavailable, zachowując 200 OK na własnym /health.
+- timeout wywołania:
+timeout=3 (3 s) ogranicza czekanie na partnera, żeby wolna zależność nie blokowała wątku/workerów usługi wywołującej.
+- diagram rejestracji i żądania biznesowego:
+1. Rejestracja i odświeżanie (heartbeat / pobieranie rejestru):
+   REPORT-SERVICE (:8101)     ──[register / heartbeat]──> Eureka Server (:8761)
+   NOTIFICATION-SERVICE (:8102) ──[register / fetch]─────> Eureka Server (:8761)
 
-### 4. Start API
-```powershell
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8101
-```
+2. Żądanie biznesowe:
+   Klient ──[GET /reports/{id}/notifications]──> REPORT-SERVICE (:8101) <──> SQLite / Redis
+                                                  │
+                                                  ├─> szuka NOTIFICATION-SERVICE w lokalnej kopii rejestru
+                                                  └─> GET /notifications ──> NOTIFICATION-SERVICE (:8102)
 
-## Dowody
+### Wyniki weryfikacji
 
-| Scenariusz | Stan początkowy i żądanie | Oczekiwany wynik | Wynik rzeczywisty | Reset |
+| Scenariusz | Stan początkowy i żądanie | Oczekiwany wynik | Wynik rzeczywisty | Przywrócenie stanu |
 |---|---|---|---|---|
-| Zapis i odczyt po restarcie bez cache | Dodanie zgłoszenia, restart aplikacji bez cache | Poprawny odczyt danych z SQL | Zgodny | Automatyczny |
-| Reguła: sukces i odrzucenie bez zmiany | Baza z istniejącym wpisem, próba ponownego dodania identycznego wpisu | Status 409 Conflict, brak zmiany w bazie danych | Zgodny | Automatyczny |
-| MISS → HIT, liczba odczytów bazy | GET /reports/1 i następny GET | Pierwszy: MISS, drugi: HIT | Zgodny | Automatyczny |
-| Wygaśnięcie TTL | Próba odczytu po upływie określonego czasu TTL | Ponowne pobranie danych z bazy - MISS | Zgodny | Automatyczny |
-| Zmiana i unieważnienie | Usunięcie lub edycja zasobu i ponowne użycie GET | Usunięcie cache, następnę żądanie zwraca MISS | Zgodny | Automatyczny |
-| Awaria GET, SET, DELETE cache | Odłączenie Redis | Przejście w tryb bypass, wykonanie operacji w bazie działa prawidłowo | Zgodny | Automatyczny |
-| Przywrócenie Redis, możliwa stara wartość | Powrót połączenia | Powrót buforowania | Zgodny | Automatyczny |
+| Rejestracja | Uruchomienie rejestru i obu usług | Obie instancje `UP` | W panelu Eureki (`127.0.0.1:8761`) widoczne są `REPORT-SERVICE` oraz `NOTIFICATION-SERVICE` ze statusem `UP` | Środowisko aktywne, brak zmian wymagających cofania |
+| Odnajdywanie | Wywołanie przepływu dla znanego zasobu | `200` z danymi zależnej usługi | Odpowiedź `200 OK` zawierająca dane z `NOTIFICATION-SERVICE` oraz powiązane dane pobrane z `REPORT-SERVICE`. | Brak zmian wymagających przywracania. |
+| Brak zasobu | Wywołanie nieistniejącego ID | `404` | Odpowiedź `404 Not Found` zwracana przy odpytaniu o nieistniejący identyfikator zasobu. | Brak zmian wymagających przywracania. |
+| Awaria zależności | Zatrzymanie usługi wywoływanej, ponowienie żądania | `503`; health wywołującej nadal `200` | Zatrzymanie `NOTIFICATION-SERVICE`, `REPORT-SERVICE` zwraca `503` (i `/health` na `REPORT-SERVICE` zostaje `200`). | Ponowne uruchomienie `NOTIFICATION-SERVICE` |
+| Ponowne uruchomienie usługi wywoływanej | Restart zatrzymanej usługi, odświeżenie rejestru klienta | Ponownie `200` z danymi | Po ponownym uruchomieniu `REPORT-SERVICE` i odświeżeniu wpisów w rejestrze żądanie ponownie zwraca `200 OK` z danymi. | Restart `REPORT-SERVICE` bez restartowania `NOTIFICATION-SERVICE`. |
+| Testy automatyczne | `pytest` bez Eureka Server | Testy z atrapą (`MemoryRedis`, `AsyncMock`), w tym `404` i `503` | Zestaw testów w `pytest` przechodzi bez uruchomionego Eureka Server (`24 passed`) | Brak modyfikacji trwałej bazy lub cache. |
 
-Testy z LAB1:
-* `Test Health`: Sprawdza poprawność działania endpointu /health i zwracany status usługi.   
-* `Test listy i szczegółów`: Weryfikuje poprawność pobierania listy zgłoszeń oraz szczegółów konkretnego zasobu.   
-* `Test zapisu i odczytu`: Testuje poprawne utworzenie nowego zgłoszenia (POST /reports) i jego odczyt.   
-* `Test braku zasobu`: Sprawdza zwrócenie kodu 404 Not Found dla nieistniejącego identyfikatora.   
-* `Test usunięcia zasobu`: Weryfikuje usunięcie zgłoszenia kończące się kodem 204 No Content.   
-* `Test błędnych danych`: Sprawdza obsługę błędów walidacji danych wejściowych biblioteki Pydantic (422 Unprocessable Entity).   
-* `Test konfliktu`: Weryfikuje zwrócenie kodu 409 Conflict przy próbie utworzenia zgłoszenia z duplikatem opisu.   
-* `Test reguły biznesowej`: Sprawdza zachowanie dozwolonych i niedozwolonych operacji bez zmiany stanu bazy.   
+Należy wskazać co najmniej cztery własne testy LAB3 oraz wynik wcześniejszych testów LAB1 i LAB2. Dla odmiennego mapowania błędów należy podać uzasadnienie wynikające z kontraktu.
+Własne testy:
+1. `test_report_notification_integration_success` — tworzy zgłoszenie (`201`) i pobiera powiadomienia (`200`), sprawdzając wywołanie `do_service(app_name="NOTIFICATION-SERVICE", service_path="/notifications", return_type="json", timeout=3)`.
+2. `test_report_notification_integration_failure` — przy wyjątku z `do_service(...)` zwraca `503 Service Unavailable` z komunikatem o błędzie połączenia z `NOTIFICATION-SERVICE`.
+3. `test_report_notifications_missing_report_returns_404` — dla nieistniejącego `report_id` zwraca `404` lokalnie, bez wywołania `do_service(...)`.
+4. `test_health_stays_200_when_notification_service_fails` — przy awarii `NOTIFICATION-SERVICE` (`503`) własny endpoint `/health` w `REPORT-SERVICE` nadal zwraca `200`.
 
-Wynik `.\.venv\Scripts\python.exe -m pytest -v`: **`20 passed`** (`test_report_service.py`: 5, `test_reports.py`: 8, `test_storage.py`: 7).
+Wynik wcześniejszych testów LAB1 i LAB2:
+`.\.venv\Scripts\python.exe -m pytest -q` daje łącznie `24 passed` (w tym `tests/test_report_service.py`: 5, `tests/test_reports.py`: 8, `tests/test_storage.py`: 7 — walidacja Pydantic, CRUD w SQLite oraz `MISS`/`HIT` i unieważnianie w Redis przechodzą bez regresji).
 
-Testy z LAB2 z użyciem zamiennika:
-* `test_fake_supports_readiness_and_cleanup`: Sprawdza gotowość i czyszczenie atrapy `MemoryRedis`.
-* `test_persists_with_new_engine`: Sprawdza trwałość danych w SQLite po utworzeniu nowego silnika.
-* `test_duplicate_rolls_back`: Weryfikuje wycofanie transakcji przy duplikacie opisu.
-* `test_miss_hit_and_invalidation`: Sprawdza cykl `MISS` -> `HIT` oraz unieważnienie klucza po usunięciu zasobu.
-* `test_failed_cache_set_still_returns_database_value`: Błąd zapisu do cache nie przerywa odczytu z bazy.
-* `test_outage_does_not_block_read_or_commit`: Niedostępność Redisa nie blokuje odczytu ani zapisu w SQLite.
-* `test_corrupt_cache_and_missing_record`: Uszkodzony JSON w cache i brak rekordu nie wywalają odczytu.
-
-Ręczne próby z rzeczywistym Redis:
-- **Test polecenia PING:** Weryfikacja poprawnego połączenia z prawdziwym serwerem Redis.   
-- **Weryfikacja MISS → HIT oraz TTL:** Sprawdzenie przejścia ze stanu MISS do HIT przy ponownym odczycie oraz kontrola czasu życia (TTL) utworzonego klucza.   
-- **Odczyt po wygaśnięciu TTL:** Obserwacja zachowania systemu i odświeżenia danych po upływie zdefiniowanego czasu TTL.   
-- **Odłączenie klienta (Tryb BYPASS):** Zmiana adresu REDIS_URL na nieużywany port w celu symulacji awarii i sprawdzenia, czy operacje przechodzą w tryb BYPASS.   
-- **Operacja modyfikacji przy awarii:** Sprawdzenie zachowania systemu i stanu bazy podczas próby edycji danych w warunkach niedostępności cache.   
-- **Przywrócenie konfiguracji Redis:** Przywrócenie poprawnego adresu serwera, weryfikacja wystąpienia starej wartości (przed wygaśnięciem TTL) oraz przejścia na aktualną wartość z bazy po upływie TTL.   
-
-## Porównanie i ograniczenia
-
-- **Nieudane unieważnienie:** Jeśli podczas modyfikacji lub usunięcia zasobu w bazie danych wystąpi problem z połączeniem z Redisem, usunięcia klucza z cache może się nie udać. W pamięci cache pozostanie stara wartość, która będzie zwracana klientom aż do momentu wygaśnięcia TTL.   
-- **Współbieżność:** Prosty cache-aside nie rozwiązuje problemu współbieżności i nie gwarantuje spójności danych w przypadku wykonywania wielu operacji zapisu i odczytu w  przez różne wątki lub procesy w tym samym czasie.   
-- **Zmiany schematu:** Baza danych SQLite jest tworzona automatycznie przy użyciu metody create_all, przez co każda modyfikacja struktury tabel zgłoszeń wymaga migracji schematu lub ręcznego odtworzenia bazy, ponieważ tabele nie są aktualizowane z tą metodą.
-- **Zastosowanie cache** jest uzasadnione dla usługi obsługującej zgłoszenia IT, ponieważ operacje odczytu szczegółów zgłoszeń są częste, a chwilowa nieaktualność danych nie wpływa negatywnie na proces biznesowy, dzięki czemu odciąża bazę danych i skraca czas odpowiedzi od API.
-
-## Dokumentacja i autorzy
-
-| Źródło | Problem | Zastosowanie | Weryfikacja |
-|---|---|---|---|
-|https://fastapi.tiangolo.com/ |Walidacja danych wejściowych JSON, obsługa niestandardowych kodów błędów | Modele Pydantic oraz HTTPException z odpowiednimi statusami HTTP | Wykonanie automatycznych testów dla kodów 404, 409 i 422|
-| https://docs.sqlalchemy.org/ | Konfiguracja relacyjnej bazy danych, fabryki sesji, mapowanie ORM | Zaimplementowanie make_database, Base i modelu ReportRow | Testy integracyjne oraz izolacja bazy w katalogu tymczasowym |
+Uzasadnienie mapowania błędów wynikające z kontraktu:
+- `404 Not Found` — brak zgłoszenia w `REPORT-SERVICE`; żądanie kończy się lokalnie przed wywołaniem partnera.
+- `503 Service Unavailable` — niedostępność `NOTIFICATION-SERVICE`, błąd połączenia lub przekroczenie `timeout=3`; `REPORT-SERVICE` nie wisi i zachowuje własne `/health` (`200`).
 
 
-- Wkład każdej osoby: Bartosz Winczowski - implementacja struktury modularnego monolitu, SQL, cache, testów integracyjnych i dokumentacji.
-- AI: Gemini, pomoc przy projektowaniu struktury aplikacji, rozwiązywaniu problemów z izolacją testów w pytest oraz weryfikacji błędów. Weryfikacja: kod oraz testy zostały uruchomione i zweryfikowane lokalnie.   
-- Kolejny etap pierwszej i planowanej drugiej usługi: Rozwój i integracja `notification-service` jako niezależnej mikrousługi komunikującej się przez HTTP przy zachowaniu obsługi `department_id` bezpośrednio w `report-service`.
+### Ograniczenia i dokumentacja
+
+- zachowanie po niedostępności usługi lub rejestru:
+jeśli `NOTIFICATION-SERVICE` jest zatrzymany, `REPORT-SERVICE` odpowiada `503`, ale sam działa dalej. Gdy chwilowo nie odpowiada sam `Eureka Server`, usługi korzystają ze swojej lokalnej kopii rejestru, dopóki nie wygaśnie dzierżawa lub nie trzeba będzie odnaleźć nowych instancji.
+- obserwacja wpisu po zatrzymaniu usługi i wpływ lokalnej kopii rejestru:
+po wyłączeniu usługi wpis w Eurece nie znika od razu, tylko utrzymuje się do czasu wygaśnięcia dzierżawy, a lokalna kopia rejestru u klientów odświeża się cyklicznie. W tym czasie stany w rejestrze i u klientów mogą chwilowo się różnić.
+- dwa wykorzystane źródła dokumentacji i sprawdzone wersje:
+Dokumentacja klienta `Eureka` (`0.13.3`) — rejestracja instancji, wysyłanie heartbeat i pobieranie rejestru po nazwie usługi.
+Dokumentacja `FastAPI` (`>=0.115,<1.0`) oraz `httpx` (`>=0.27,<1.0`) — cykl życia aplikacji, wywołania HTTP z limitem czasu i mapowanie kodów błędów HTTP.
+- problem rozwiązany na podstawie każdego źródła i sposób sprawdzenia:
+na podstawie dokumentacji klienta `Eureka` uporządkowano start i zatrzymanie klienta w cyklu życia aplikacji i odnajdywanie NOTIFICATION-SERVICE po nazwie (sprawdzone w panelu `http://127.0.0.1:8761`) i podczas testów awarii/restartu, a na podstawie dokumentacji `FastAPI` i `httpx` ustawiono limit czasu wywołania i kody odpowiedzi błędów zależności (sprawdzone w `pytest` oraz żądaniami HTTP).
+- sposób weryfikacji sugestii AI:
+podpowiedzi AI dotyczące obsługi klienta rejestru, błędów zależności i testów z atrapami weryfikowano pod kątem zgodności z nazwami usług, portami oraz uruchamiano w pytest i lokalnym środowisku.
+
+### Wkład autorów
+
+- osoba 1 (Bartosz Winczowski): konfiguracja rejestracji i odnajdywania usług w `REPORT-SERVICE` i `NOTIFICATION-SERVICE`, obsługa komunikacji między usługami, limitów czasu i błędów zależności, przygotowanie testów LAB3 oraz weryfikacja testów LAB1–LAB2 i dokumentacji.
