@@ -1,5 +1,5 @@
 from app.repositories.interfaces import ReportRepository
-from app.schemas.report import Report, ReportCreate
+from app.schemas.report import Report, ReportCreate, ReportStatus
 
 
 class InMemoryReportRepository:
@@ -31,6 +31,14 @@ class InMemoryReportRepository:
         self._items[self._counter] = report
         self._counter += 1
         return report
+
+    def update_status(self, report_id: int, status: ReportStatus) -> Report | None:
+        report = self._items.get(report_id)
+        if report is None:
+            return None
+        updated = report.model_copy(update={"status": status})
+        self._items[report_id] = updated
+        return updated
 
     def delete(self, report_id: int) -> bool:
         if report_id in self._items:

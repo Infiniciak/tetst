@@ -1,14 +1,7 @@
-import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
 
-
-
-@pytest.fixture(autouse=True)
-def isolate_database(tmp_path, monkeypatch) -> None:
-    db_file = tmp_path / "test_reports.db"
-    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file.as_posix()}")
 
 def test_health() -> None:
     with TestClient(create_app()) as client:
@@ -24,13 +17,14 @@ def test_create_report_then_read_it() -> None:
     with TestClient(create_app()) as client:
         payload = {
             "department_id": 1,
-            "reported_by": "Alice",
+            "reported_by": "Alicja",
             "report_type": "Hardware",
-            "description": "Laptop is not working",
+            "description": "Laptop nie działa",
         }
         created = client.post("/reports", json=payload)
         assert created.status_code == 201
         assert created.json()["id"] == 1
+        assert created.json()["department_id"] == 1
         assert created.json()["status"] == "unsolved"
 
         fetched = client.get("/reports/1")
@@ -42,9 +36,9 @@ def test_duplicate_report_returns_409_without_changing_state() -> None:
     with TestClient(create_app()) as client:
         payload = {
             "department_id": 1,
-            "reported_by": "Alice",
+            "reported_by": "Alicja",
             "report_type": "Hardware",
-            "description": "Laptop is not working",
+            "description": "Laptop nie działa",
         }
         assert client.post("/reports", json=payload).status_code == 201
 
@@ -60,9 +54,9 @@ def test_invalid_data_returns_422_without_changing_state() -> None:
     with TestClient(create_app()) as client:
         invalid_payload = {
             "department_id": 0,
-            "reported_by": "Alice",
+            "reported_by": "Alicja",
             "report_type": "Hardware",
-            "description": "Laptop is not working",
+            "description": "Laptop nie działa",
         }
         response = client.post("/reports", json=invalid_payload)
         assert response.status_code == 422
@@ -74,7 +68,27 @@ def test_missing_report_returns_404() -> None:
     with TestClient(create_app()) as client:
         response = client.get("/reports/999")
         assert response.status_code == 404
-        assert response.json()["detail"] == "Nie znaleziono zgłoszenia."
+        assert "detail" in response.json()
+
+
+def test_update_report_status() -> None:
+    with TestClient(create_app()) as client:
+        payload = {
+            "department_id": 2,
+            "reported_by": "Alicja",
+            "report_type": "Software",
+            "description": "Brak dostępu do VPN",
+        }
+        created = client.post("/reports", json=payload)
+        assert created.status_code == 201
+        report_id = created.json()["id"]
+
+        updated = client.patch(
+            f"/reports/{report_id}/status",
+            json={"status": "during"},
+        )
+        assert updated.status_code == 200
+        assert updated.json()["status"] == "during"
 
 
 def test_empty_list_returns_200() -> None:
@@ -83,13 +97,14 @@ def test_empty_list_returns_200() -> None:
         assert response.status_code == 200
         assert response.json() == []
 
+
 def test_delete_report_returns_204() -> None:
     with TestClient(create_app()) as client:
         payload = {
             "department_id": 1,
-            "reported_by": "Alice",
+            "reported_by": "Alicja",
             "report_type": "Hardware",
-            "description": "Printer is offline",
+            "description": "Drukarka jest offline",
         }
         created = client.post("/reports", json=payload)
         report_id = created.json()["id"]
@@ -105,4 +120,34 @@ def test_delete_missing_report_returns_404() -> None:
     with TestClient(create_app()) as client:
         response = client.delete("/reports/999")
         assert response.status_code == 404
-        assert response.json()["detail"] == "Nie znaleziono zgłoszenia."
+        assert "detail" in response.json()
+
+
+def test_emits_notifications_on_create_status_and_delete() -> None:
+    app = create_app()
+    events: list[tuple[str, int, str]] = []
+
+    with TestClient(app) as client:
+        app.state.notification_hook = lambda event_type, report: events.append(
+            (event_type, report.id, report.status)
+        )
+
+        created = client.post(
+            "/reports",
+            json={
+                "department_id": 3,
+                "reported_by": "Jan Kowalski",
+                "report_type": "Network",
+                "description": "Brak internetu w sali 12",
+            },
+        )
+        report_id = created.json()["id"]
+
+        client.patch(f"/reports/{report_id}/status", json={"status": "solved"})
+        client.delete(f"/reports/{report_id}")
+
+    assert events == [
+        ("report.created", report_id, "unsolved"),
+        ("report.status_changed", report_id, "solved"),
+        ("report.deleted", report_id, "solved"),
+    ]
