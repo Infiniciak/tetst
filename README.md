@@ -5,12 +5,12 @@
 - **Autorzy i indywidualny wkład każdej osoby w parze (wskazanie co najmniej dwóch różnych mikrousług zaimplementowanych przez każdą osobę w projekcie semestralnym):**
   - **Bartosz Winczowski** — zaprojektowanie, implementacja, integracja i konteneryzacja systemu mikrousług (report-service, notification-service, api-gateway, eureka-server) z infrastrukturą (redis, rabbitmq), wolumenem trwałym (report_data) oraz testami jednostkowymi i integracyjnymi (pytest).
 - **Zestaw skonteneryzowanych komponentów własnego projektu:**
-- **`report-service` (`docker/Dockerfile.report`, port `8101`):** przechowuje i modyfikuje dane zgłoszeń IT w bazie SQLite oraz wpisy w pamięci cache Redis; odpowiada za operacje na encjach raportowych i publikuje zdarzenia `report.*` do RabbitMQ (stanu nie aktualizuje z kolejki).
-- **`notification-service` (`docker/Dockerfile.notification`, port `8102`):** odbiera i przetwarza zdarzenia z `RabbitMQ`, udostępnia powiadomienia, rejestruje się w `Eureka Server` i współpracuje z `report-service`.
-- **`eureka` (`./eureka-server/Dockerfile`, port `8761`):** utrzymuje rejestr aktywnych instancji usług na porcie `8761` i posiada weryfikację stanu (`healthcheck`).
-- **`redis` (`redis:7-alpine`, port `6379`):** działa jako pamięć podręczna na porcie `6379` z kontrolą gotowości przez `redis-cli ping`.
-- **`rabbitmq` (`rabbitmq:3.13-management-alpine`, port `5672` / `15672`):** zapewnia asynchroniczną wymianę zdarzeń na porcie `5672` wraz z panelem zarządzania na porcie `15672` oraz kontrolą gotowości (`rabbitmq-diagnostics -q ping`).
-- **`api-gateway` (`docker/Dockerfile.gateway`, port `8080`):** nasłuchuje na porcie `8080` i kieruje ruch do usług odkrytych w rejestrze z użyciem `GATEWAY_EUREKA_URL`.
+  - **`report-service` (`docker/Dockerfile.report`, port `8101`):** przechowuje i modyfikuje dane zgłoszeń IT w bazie SQLite oraz wpisy w pamięci cache Redis; odpowiada za operacje na encjach raportowych i publikuje zdarzenia `report.*` do RabbitMQ (stanu nie aktualizuje z kolejki).
+  - **`notification-service` (`docker/Dockerfile.notification`, port `8102`):** odbiera i przetwarza zdarzenia z `RabbitMQ`, udostępnia powiadomienia, rejestruje się w `Eureka Server` i współpracuje z `report-service`.
+  - **`eureka` (`./eureka-server/Dockerfile`, port `8761`):** utrzymuje rejestr aktywnych instancji usług na porcie `8761` i posiada weryfikację stanu (`healthcheck`).
+  - **`redis` (`redis:7-alpine`, port `6379`):** działa jako pamięć podręczna na porcie `6379` z kontrolą gotowości przez `redis-cli ping`.
+  - **`rabbitmq` (`rabbitmq:3.13-management-alpine`, port `5672` / `15672`):** zapewnia asynchroniczną wymianę zdarzeń na porcie `5672` wraz z panelem zarządzania na porcie `15672` oraz kontrolą gotowości (`rabbitmq-diagnostics -q ping`).
+  - **`api-gateway` (`docker/Dockerfile.gateway`, port `8080`):** nasłuchuje na porcie `8080` i kieruje ruch do usług odkrytych w rejestrze z użyciem `GATEWAY_EUREKA_URL`.
 
 ### Dodane pliki `Dockerfile`, `.dockerignore` oraz `compose.yaml`
 
