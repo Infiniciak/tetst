@@ -1,6 +1,6 @@
 # IT Report Service — System mikrousługowy (LAB1–LAB6)
 
-## 1. Autorzy i podział odpowiedzialności
+### Autorzy i podział odpowiedzialności
 
 Projekt realizowany w trybie indywidualnym:
 
@@ -9,7 +9,7 @@ Projekt realizowany w trybie indywidualnym:
   - **Mikrousługa 2 (`NOTIFICATION-SERVICE`):** odbiór i przetwarzanie zdarzeń z RabbitMQ (`report.*`), udostępnianie powiadomień oraz obsługa konsumpcji zdarzeń (m.in. `/notifications`, `/notifications/consume`, przez bramkę pod `/api/notifications`), rejestracja w rejestrze Eureka oraz współpraca z `REPORT-SERVICE` z obsługą limitów czasu i błędów zależności (`404`, `502`, `503`).
   - **Infrastruktura, bramkę i testy:** konfiguracja rejestru Eureka (`:8761`), bramki `api-gateway` (`:8080`, trasy `lb://`, `StripPrefix=1`, `X-Gateway`), brokera RabbitMQ (`:5672` / `:15672`), plików `Dockerfile`, `.dockerignore` i `compose.yaml` z wolumenami, a także testy jednostkowe (`pytest` z atrapami) i testy integracyjne przez bramkę.
 
-## 2. Opis domeny biznesowej i granice kontekstów 
+### Opis domeny biznesowej i granice kontekstów 
 
 - **Problem biznesowy rozwiązywany przez system:** system wspiera rejestrację i obsługę zgłoszeń w powiązaniu z obsługą powiadomień o zmianach ich stanu, z zachowaniem niezależności danych, szybkiego odczytu wspieranego pamięcią podręczną Redis oraz odporności na awarie komponentów.
 - **Pojęcia domenowe**
@@ -19,11 +19,13 @@ Projekt realizowany w trybie indywidualnym:
   - **Pamięć podręczna (`Cache-aside`):** warstwa przyspieszająca odczyt w Redis (`redis:6379`) z określonym czasem życia (`TTL`), nagłówkiem diagnostycznym `X-Cache` (`HIT` / `MISS` / `BYPASS`) oraz unieważnianiem wpisów przy zmianie danych.
 
 
-## 3. Diagram architektury
+### Diagram architektury
 | Mikrousługa | Odpowiedzialność domenowa | Właściciel danych i baza | Pamięć podręczna / zdarzenia | Główne reguły biznesowe |
 |---|---|---|---|---|
 | `REPORT-SERVICE` | Tworzenie, walidacja i odczyt zgłoszeń oraz publikacja zdarzeń po zapisie. | Własna baza SQLite (`/data/app.db` na wolumenie `report_data`) | Redis (`report:{id}`, `TTL`), publikacja zdarzenia `ReportCreated` przez `RabbitMQ` | Walidacja schematu wejściowego (`422`), blokada duplikatów / naruszeń reguł (`409`), błąd braku zgłoszenia (`404`). |
 | `NOTIFICATION-SERVICE` | Odbiór zdarzeń zgłoszeń z kolejki, tworzenie i udostępnianie powiadomień. | Własny stan powiadomień usługi (brak dostępu do bazy `REPORT-SERVICE`) | Konsumpcja zdarzeń `report.*` z RabbitMQ (`auto_ack=False`, `basic_ack` / `basic_nack`) | Walidacja schematu zdarzenia (`NotificationEventIn`), obsługa błędów obsługi zdarzeń (`EventHandlingError`) i niedostępności brokera (`503`). |
+
+```text
 
 +--------------------------------------+          +--------------------------------------+
 |  OBSZAR 1: REPORT-SERVICE            |          |  OBSZAR 2: NOTIFICATION-SERVICE      |
@@ -41,9 +43,10 @@ Projekt realizowany w trybie indywidualnym:
             |                       .  event_id przez      |  nazwę w Eurece)
             |                       .  RabbitMQ)           ▼
             +-----------------------+---------------------+
+```
 
 
-## 4. Specyfikacja kontraktów API i zdarzeń
+### Specyfikacja kontraktów API i zdarzeń
 
 * **Tabela tras w `API Gateway` (`:8080`):**
 
@@ -109,7 +112,7 @@ Projekt realizowany w trybie indywidualnym:
     }
     ```
 
-## 5. Instrukcja uruchomienia i weryfikacji:
+### Instrukcja uruchomienia i weryfikacji:
 - **Wymagania wstępne:** zainstalowany Docker oraz Docker Compose na hoście, Python `3.12+` w lokalnym środowisku wirtualnym (`.venv`) do uruchamiania testów automatycznych (`pytest`).
 - **Procedura uruchomienia systemu w Docker Compose:**
   1. Czyszczenie poprzednich kontenerów i wolumenów testowych:
@@ -171,7 +174,7 @@ docker compose down
 docker compose down -v
 ```
 
-## 7. Wyniki weryfikacji i eksperymentów awarii (LAB1–LAB6)
+### Wyniki weryfikacji i eksperymentów awarii (LAB1–LAB6)
 
 | Scenariusz / eksperyment | Warunki testu i działanie | Oczekiwany rezultat | Wynik rzeczywisty i wniosek |
 |---|---|---|---|
@@ -209,7 +212,7 @@ docker compose down -v
 
 ---
 
-## 8. Wykorzystana dokumentacja techniczna (EK_03) oraz deklaracja AI
+### Wykorzystana dokumentacja techniczna (EK_03) oraz deklaracja AI
 
 - **Wykorzystane źródła dokumentacji technicznej:**
   - **FastAPI (`>=0.115,<1.0`), Pydantic (`>=2.0`), Uvicorn (`>=0.30,<1.0`):** budowa endpointów REST, walidacja danych wejściowych (`422`), obsługa błędów domenowych (`404`, `409`, `502`, `503`) oraz cykl życia aplikacji (*lifespan*).
