@@ -1,152 +1,227 @@
-## IT Report Service - Lab 6
+# IT Report Service — System mikrousługowy (LAB1–LAB6)
 
-### Autorzy i kompletność systemu z LAB1–LAB6
+## 1. Autorzy i podział odpowiedzialności
 
-- **Autorzy i indywidualny wkład każdej osoby w parze (wskazanie co najmniej dwóch różnych mikrousług zaimplementowanych przez każdą osobę w projekcie semestralnym):**
-  - **Bartosz Winczowski** — zaprojektowanie, implementacja, integracja i konteneryzacja systemu mikrousług (report-service, notification-service, api-gateway, eureka-server) z infrastrukturą (redis, rabbitmq), wolumenem trwałym (report_data) oraz testami jednostkowymi i integracyjnymi (pytest).
-- **Zestaw skonteneryzowanych komponentów własnego projektu:**
-  - **`report-service` (`docker/Dockerfile.report`, port `8101`):** przechowuje i modyfikuje dane zgłoszeń IT w bazie SQLite oraz wpisy w pamięci cache Redis; odpowiada za operacje na encjach raportowych i publikuje zdarzenia `report.*` do RabbitMQ (stanu nie aktualizuje z kolejki).
-  - **`notification-service` (`docker/Dockerfile.notification`, port `8102`):** odbiera i przetwarza zdarzenia z `RabbitMQ`, udostępnia powiadomienia, rejestruje się w `Eureka Server` i współpracuje z `report-service`.
-  - **`eureka` (`./eureka-server/Dockerfile`, port `8761`):** utrzymuje rejestr aktywnych instancji usług na porcie `8761` i posiada weryfikację stanu (`healthcheck`).
-  - **`redis` (`redis:7-alpine`, port `6379`):** działa jako pamięć podręczna na porcie `6379` z kontrolą gotowości przez `redis-cli ping`.
-  - **`rabbitmq` (`rabbitmq:3.13-management-alpine`, port `5672` / `15672`):** zapewnia asynchroniczną wymianę zdarzeń na porcie `5672` wraz z panelem zarządzania na porcie `15672` oraz kontrolą gotowości (`rabbitmq-diagnostics -q ping`).
-  - **`api-gateway` (`docker/Dockerfile.gateway`, port `8080`):** nasłuchuje na porcie `8080` i kieruje ruch do usług odkrytych w rejestrze z użyciem `GATEWAY_EUREKA_URL`.
+Projekt realizowany w trybie indywidualnym:
 
-### Dodane pliki `Dockerfile`, `.dockerignore` oraz `compose.yaml`
+- **Autor 1 (`jhon doe`):**
+  - **Mikrousługa 1 (`REPORT-SERVICE`):** zarządzanie zgłoszeniami, walidacja danych wejściowych (`Pydantic`), trwały zapis w bazie SQLite (`SQLAlchemy`), obsługa pamięci podręcznej Redis (`cache-aside`, `TTL`, `X-Cache`) oraz publikacja zdarzeń domenowych (`report.*`).
+  - **Mikrousługa 2 (`NOTIFICATION-SERVICE`):** odbiór i przetwarzanie zdarzeń z RabbitMQ (`report.*`), udostępnianie powiadomień oraz obsługa konsumpcji zdarzeń (m.in. `/notifications`, `/notifications/consume`, przez bramkę pod `/api/notifications`), rejestracja w rejestrze Eureka oraz współpraca z `REPORT-SERVICE` z obsługą limitów czasu i błędów zależności (`404`, `502`, `503`).
+  - **Infrastruktura, bramkę i testy:** konfiguracja rejestru Eureka (`:8761`), bramki `api-gateway` (`:8080`, trasy `lb://`, `StripPrefix=1`, `X-Gateway`), brokera RabbitMQ (`:5672` / `:15672`), plików `Dockerfile`, `.dockerignore` i `compose.yaml` z wolumenami, a także testy jednostkowe (`pytest` z atrapami) i testy integracyjne przez bramkę.
 
-- **`compose.yaml`:** plik orkiestracji w Docker Compose, który definiuje usługi (`eureka`, `redis`, `rabbitmq`, `report-service`, `notification-service`, `api-gateway`), ich porty (`ports` i `expose`), zmienne środowiskowe, `healthcheck`, zależności startowe (`depends_on` z warunkami `service_healthy` oraz `service_started`) oraz wolumeny `report_data` i `notification_data` zamontowane w `/data` dla bazy SQLite (`/data/app.db`, `/data/notifications.db`).
-- **`docker/Dockerfile.report`:** buduje obraz `report-service` na bazie obrazu Pythona, instaluje zależności z `requirements.txt`, kopiuje kod aplikacji, tworzy katalog `/data` z uprawnieniami dla nieuprzywilejowanego użytkownika `appuser` i uruchamia serwer `uvicorn` na porcie `8101`.
-- **`docker/Dockerfile.notification`:** buduje obraz `notification-service` na bazie obrazu Pythona, instaluje zależności z `requirements.txt`, kopiuje kod aplikacji, tworzy katalog `/data` z uprawnieniami dla `appuser` i uruchamia serwer `uvicorn` na porcie `8102`.
-- **`docker/Dockerfile.gateway`:** buduje obraz bramy `api-gateway` nasłuchującej na porcie `8080` i integrującej ruch z Eureka Server.
-- **`./eureka-server/Dockerfile`:** buduje obraz serwera rejestracji usług `lab6-eureka` udostępniającego panel i API na porcie `8761`.
-- **`.dockerignore`:** ogranicza kontekst przesyłany do Dockera podczas budowania obrazów, wykluczając katalogi wirtualnych środowisk, pliki tymczasowe i cache, katalog `.git/` oraz lokalne artefakty czy pliki baz danych, co przyspiesza budowanie i zapobiega przenoszeniu zbędnych plików do obrazów.
+## 2. Opis domeny biznesowej i granice kontekstów 
 
-### Architektura kontenerowa, sieć i wolumeny
+- **Problem biznesowy rozwiązywany przez system:** system wspiera rejestrację i obsługę zgłoszeń w powiązaniu z obsługą powiadomień o zmianach ich stanu, z zachowaniem niezależności danych, szybkiego odczytu wspieranego pamięcią podręczną Redis oraz odporności na awarie komponentów.
+- **Pojęcia domenowe**
+  - **Zgłoszenie / Report (`Report`):** główny obiekt domenowy zarządzany przez `REPORT-SERVICE`, reprezentujący pojedyncze zgłoszenie przypisane do departamentu.
+  - **Powiadomienie / Notification (`Notification`):** obiekt domenowy obsługiwany przez `NOTIFICATION-SERVICE`, reprezentujący powiadomienie utworzone w reakcji na zdarzenie domenowe (`NotificationEventIn`).
+  - **Zdarzenie domenowe (`ReportCreated`):** komunikat publikowany asynchronicznie przez `RabbitMQ` z unikalnym identyfikatorem `event_id` w celu poinformowania konsumentów (`NOTIFICATION-SERVICE`) o zdarzeniu i synchronizacji stanu.
+  - **Pamięć podręczna (`Cache-aside`):** warstwa przyspieszająca odczyt w Redis (`redis:6379`) z określonym czasem życia (`TTL`), nagłówkiem diagnostycznym `X-Cache` (`HIT` / `MISS` / `BYPASS`) oraz unieważnianiem wpisów przy zmianie danych.
 
-| Usługa w `compose.yaml` | Obraz / `Dockerfile` | Port wewnętrzny (`expose`) | Port opublikowany na hoście (`ports`) | Zmienne środowiskowe i zależności (`depends_on` / `volumes`) |
+
+## 3. Diagram architektury
+| Mikrousługa | Odpowiedzialność domenowa | Właściciel danych i baza | Pamięć podręczna / zdarzenia | Główne reguły biznesowe |
 |---|---|---|---|---|
-| `eureka` | `./eureka-server` | `8761` | `127.0.0.1:8761:8761` | `healthcheck` |
-| `redis` | `redis:7-alpine` | `6379` | Brak (sieć wewnętrzna) | `healthcheck` (`redis-cli ping`) |
-| `rabbitmq` | `rabbitmq:3.13-management-alpine` | `5672` | `127.0.0.1:15672:15672` | `RABBITMQ_DEFAULT_USER`, `RABBITMQ_DEFAULT_PASS`, `healthcheck` (`rabbitmq-diagnostics -q ping`) |
-| `report-service` | `docker/Dockerfile.report` | `8101` | Brak (sieć wewnętrzna) | Wolumen `report_data` (baza SQLite), adresy `redis`, `eureka`, `rabbitmq`, `depends_on` (`service_healthy`) |
-| `notification-service` | `docker/Dockerfile.notification` | `8102` | Brak (sieć wewnętrzna) | Wolumen `notification_data` (baza SQLite), Adresy `eureka`, `rabbitmq`, `report-service`, `depends_on` (`service_healthy`) |
-| `api-gateway` | `docker/Dockerfile.gateway` | `8080` | `127.0.0.1:8080:8080` | `SERVER_ADDRESS=0.0.0.0`, `GATEWAY_EUREKA_URL=http://eureka:8761/eureka/` |
+| `REPORT-SERVICE` | Tworzenie, walidacja i odczyt zgłoszeń oraz publikacja zdarzeń po zapisie. | Własna baza SQLite (`/data/app.db` na wolumenie `report_data`) | Redis (`report:{id}`, `TTL`), publikacja zdarzenia `ReportCreated` przez `RabbitMQ` | Walidacja schematu wejściowego (`422`), blokada duplikatów / naruszeń reguł (`409`), błąd braku zgłoszenia (`404`). |
+| `NOTIFICATION-SERVICE` | Odbiór zdarzeń zgłoszeń z kolejki, tworzenie i udostępnianie powiadomień. | Własny stan powiadomień usługi (brak dostępu do bazy `REPORT-SERVICE`) | Konsumpcja zdarzeń `report.*` z RabbitMQ (`auto_ack=False`, `basic_ack` / `basic_nack`) | Walidacja schematu zdarzenia (`NotificationEventIn`), obsługa błędów obsługi zdarzeń (`EventHandlingError`) i niedostępności brokera (`503`). |
 
-#### Nasłuchiwanie na `0.0.0.0` oraz ukrycie portów wewnętrznych (`expose` zamiast `ports`)
++--------------------------------------+          +--------------------------------------+
+|  OBSZAR 1: REPORT-SERVICE            |          |  OBSZAR 2: NOTIFICATION-SERVICE      |
+|                                      |          |                                      |
+|  Obiekty: Report (zgłoszenie/raport) |          |  Obiekty: NotificationRecord,        |
+|  Reguły: walidacja (422),            |          |           NotificationEventIn        |
+|          konflikt (409), brak (404)  |          |  Reguły: walidacja zdarzeń,          |
+|  Własne dane:                        |          |          ack/nack, błędy brokera (503) |
+|  - baza SQLite (wolumen report_data) |          |  Własne dane:                        |
+|  - cache Redis (TTL, X-Cache)        |          |  - stan powiadomień w usłudze        |
++--------------------------------------+          +--------------------------------------+
+            ▲                       .                     |
+            |                       .                     |
+            |                       . (zdarzenia z        | (HTTP REST przez
+            |                       .  event_id przez      |  nazwę w Eurece)
+            |                       .  RabbitMQ)           ▼
+            +-----------------------+---------------------+
 
-- **Dlaczego `0.0.0.0`:** adres `0.0.0.0` oznacza nasłuchiwanie na wszystkich interfejsach sieciowych kontenera. Gdyby aplikacja wewnątrz kontenera nasłuchiwała na `127.0.0.1`, przyjmowałaby połączenia wyłącznie z wnętrza tego samego kontenera — inne kontenery w sieci Docker nie mogłyby się z nią połączyć.
-- **Porty ukryte przed bezpośrednim dostępem z hosta (`expose`):**
-  - `8101` (`report-service`) — dostępny tylko wewnątrz sieci Docker (dla `api-gateway`, `notification-service` oraz lokalnego `healthcheck`).
-  - `8102` (`notification-service`) — dostępny wyłącznie wewnątrz sieci Docker Compose dla innych usług i bramki.
-  - `6379` (`redis`) — dostępny wyłącznie dla kontenerów w sieci Docker Compose.
-  - `5672` (`rabbitmq`) — służy do komunikacji między usługami w sieci wewnętrznej, podczas gdy na hoście opublikowano jedynie port panelu zarządzania `15672` (obok `8761` dla `eureka` i `8080` dla `api-gateway`).
-- **Korzyść z takiego rozdziału:** wewnętrzne mikrousługi oraz infrastruktura danych nie są wystawiane bezpośrednio na portach hosta, co ogranicza powierzchnię ataku i zmniejsza ryzyko konfliktów portów na maszynie lokalnej.
 
-#### Trwałość bazy SQLite poza cyklem życia kontenera (nazwany wolumen Docker)
+## 4. Specyfikacja kontraktów API i zdarzeń
 
-- W `compose.yaml` zdefiniowano nazwany wolumen `report_data` (oraz `notification_data`) i zamontowano go w `report-service` pod ścieżką `/data`, wskazując bazę przez `DATABASE_URL=sqlite:////data/app.db`.
-- W `docker/Dockerfile.report` katalog `/data` jest tworzony i przekazywany na własność nieuprzywilejowanemu użytkownikowi `appuser`, co zapobiega błędom braku uprawnień do zapisu pliku bazy SQLite.
-- Plik `/data/app.db` istnieje niezależnie od samego kontenera — dane utrzymują się przy zatrzymaniu, przebudowaniu lub odtworzeniu kontenera (`docker compose down` i `docker compose up -d`), a usuwane są dopiero po jawnym usunięciu wolumenów (`docker compose down -v`).
+* **Tabela tras w `API Gateway` (`:8080`):**
 
-#### Diagram pełnej architektury skonteneryzowanego systemu (LAB1–LAB6)
+| Metoda i ścieżka zewnętrzna | Identyfikator trasy (`id`) | URI docelowe (`Eureka`) | Ścieżka wewnętrzna po `StripPrefix=1` | Właściciel danych i uzasadnienie |
+|---|---|---|---|---|
+| `GET /api/reports`, `POST /api/reports`, `GET /api/reports/{id}`, `DELETE /api/reports/{id}` | `reports` | `lb://REPORT-SERVICE` | `/reports`, `/reports/{id}` | `REPORT-SERVICE` — zarządzanie zgłoszeniami, walidacja, baza SQLite oraz cache Redis. |
+| `GET /api/notifications`, `POST /api/notifications/consume` | `notifications` | `lb://NOTIFICATION-SERVICE` | `/notifications`, `/notifications/consume` | `NOTIFICATION-SERVICE` — odczyt powiadomień oraz ręczne/automatyczne wywołanie konsumpcji zdarzeń. |
 
-```text
-Host (127.0.0.1)
-  ├── :8080  ──> api-gateway
-  ├── :8761  ──> eureka
-  └── :15672 ──> rabbitmq
+* **Endpointy REST:** `/health`, `/docs` oraz `/openapi.json` nie mają tras w bramce, aby nie ujawniać wewnętrznej struktury na zewnątrz.
+* **Specyfikacja endpointów, przykłady JSON i kody odpowiedzi:**
+  * `POST /api/reports` (bramka jako `POST /api/reports`, wewnętrznie `POST /reports`):
+    * Żądanie (`Content-Type: application/json`):
+      ```json
+      {
+        "reported_by": "user-1",
+        "department_id": 1,
+        "report_type": "incident",
+        "description": "Awaria drukarki"
+      }
+      ```
+    * Odpowiedź (`201 Created`, nagłówek `X-Gateway: lab4`):
+      ```json
+      {
+        "id": 1,
+        "reported_by": "user-1",
+        "department_id": 1,
+        "report_type": "incident",
+        "description": "Awaria drukarki",
+        "status": "unsolved"
+      }
+      ```
+    * Błędy: `422 Unprocessable Entity` przy błędnym schemacie lub braku wymaganych pól, `409 Conflict` przy naruszeniu reguły biznesowej (duplikat / niedozwolony stan).
+  * `GET /api/reports/{id}` (bramka jako `GET /api/reports/{id}`, wewnętrznie `GET /reports/{id}`):
+    * Odpowiedź (`200 OK`, nagłówki `X-Gateway: lab4` oraz `X-Cache: HIT | MISS | BYPASS`): zwraca obiekt zgłoszenia w formacie JSON.
+    * Błędy: `404 Not Found` (z nagłówkiem `X-Gateway: lab4`), gdy zgłoszenie o podanym `id` nie istnieje.
+  * `GET /api/notifications` oraz `POST /api/notifications/consume` (bramka kieruje do `NOTIFICATION-SERVICE`):
+    * Odpowiedź (`200 OK`, nagłówek `X-Gateway: lab4`): zwraca listę zarejestrowanych powiadomień utworzonych na podstawie zdarzeń.
+    * Błędy: `503 Service Unavailable` wyzwala pobranie/przetworzenie oczekujących zdarzeń z kolejki powiadomień.
 
-Sieć Docker Compose:
-  api-gateway ──> eureka (odkrywanie usług)
-  api-gateway ──> report-service (:8101), notification-service (:8102)
-  report-service ──> rabbitmq (:5672, zdarzenia report.*)
-  notification-service <── rabbitmq (:5672, konsumcja zdarzeń)
-  report-service ──> redis (:6379), wolumen report_data (/data/app.db)
-  notification-service ──> wolumen notification_data (/data/notifications.db)
-```
+* **Pamięć podręczna Redis (`cache-aside`):**
+  * **Klucz i `TTL`:** wpisy w Redis przechowują zserializowany JSON zgłoszenia pod kluczem opartym o identyfikator zasobu (np. `report:{id}`) z określonym czasem wygaśnięcia `TTL`.
+  * **Nagłówek `X-Cache`:**
+    * `MISS` — brak klucza w Redis; usługa pobiera rekord z bazy SQLite, zapisuje w Redis z `TTL` i zwraca dane.
+    * `HIT` — rekord znaleziony w Redis; odpowiedź wraca bez odpytywania bazy SQLite.
+    * `BYPASS` — błąd połączenia z Redis; usługa omija cache i czyta bezpośrednio z SQLite bez przerywania żądania.
+  * **Unieważnianie:** przy modyfikacji/usunięciu zgłoszenia (oraz po konsumpcji powiązanego zdarzenia z RabbitMQ) wpis w Redis jest usuwany (`DEL`), aby kolejne odczyty pobrały aktualny stan.
 
-### Uwierzytelnianie, role i granice odpowiedzialności
+- **Specyfikacja zdarzeń RabbitMQ:**
+  - **Parametry routingu:** wymiennik (`pawoom.events`), klucz routingu (`report.*` / `report.created`) oraz kolejka (`notifications.service.q`) z potwierdzaniem przetwarzania (`auto_ack=False`, `basic_ack` przy sukcesie, `basic_nack(..., requeue=True)` przy błędzie).
+  - **Przykładowy ładunek JSON zdarzenia (`ReportCreated`):**
+    ```json
+    {
+      "event_id": "550e8400-e29b-41d4-a716-446655440000",
+      "event_type": "report.created",
+      "occurred_at": "2026-12-01T02:54:00Z",
+      "payload": {
+        "id": 1,
+        "report_id": 1,
+        "department_id": 1,
+        "report_type": "incident",
+        "description": "Awaria drukarki"
+      }
+    }
+    ```
 
-- **Uwierzytelnianie:** `JWT` (`Authorization: Bearer ...`) dla użytkowników oraz `X-API-Key` dla integracji; obie ścieżki mapowane są do jednego obiektu `Principal` bez ufania nagłówkom ról przesyłanym przez klienta.
-- **Role i izolacja działów:** `reporter` tworzy zgłoszenia w swoim dziale, `tech` przejmuje i zamyka zgłoszenia swojego działu, natomiast `admin` widzi wszystkie działy, cofa `during -> unsolved` oraz usuwa rekordy.
-- **`report-service`:** pilnuje deduplikacji aktywnych zgłoszeń po `(department_id, report_type, canonical_text)`, przypisania `assigned_to` przy przejściu w `during`, blokady przejęcia cudzego `during` (`409`), stanu końcowego `solved` (`409`) oraz obsługi komentarzy (`report_comments`).
-- **`notification-service`:** nie powiela `ALLOWED_TRANSITIONS` z `report-service`; waliduje kopertę zdarzenia (`event_id`, `occurred_at`, `previous_status`), wylicza `priority` (`high` / `normal` / `low`), deduplikuje po `event_id` i zapisuje `acknowledged_by` / `acknowledged_at` przy pierwszym odczycie.
+## 5. Instrukcja uruchomienia i weryfikacji:
+- **Wymagania wstępne:** zainstalowany Docker oraz Docker Compose na hoście, Python `3.12+` w lokalnym środowisku wirtualnym (`.venv`) do uruchamiania testów automatycznych (`pytest`).
+- **Procedura uruchomienia systemu w Docker Compose:**
+  1. Czyszczenie poprzednich kontenerów i wolumenów testowych:
+     ```powershell
+     docker compose down -v
+     ```
+  2. Zbudowanie obrazów i uruchomienie całego systemu jednym poleceniem:
+     ```powershell
+     docker compose up --build -d
+     ```
+  3. Weryfikacja, osiągnięcia stanu `Up` / `(healthy)` dla usług:
+     ```powershell
+     docker compose ps
+     ```
 
-### Instrukcja zbudowania, uruchomienia i zatrzymania systemu
+- **Przykładowe zapytania `curl.exe` weryfikujące działanie przez bramkę:**
 
 ```powershell
-# Start całego stosu
-docker compose up --build -d
+# Utworzenie zasobu
+curl.exe -i -X POST "http://127.0.0.1:8080/api/reports" -H "Content-Type: application/json" -d "{\"reported_by\":\"user-1\",\"department_id\":1,\"report_type\":\"incident\",\"description\":\"Awaria drukarki\"}"
+```
 
-# Status i logi
-docker compose ps
-docker compose logs -f api-gateway report-service notification-service
+```powershell
+# Odczyt z cache-aside w Redis (pierwsze wywołanie: MISS, drugie wywołanie: HIT)
+curl.exe -i "http://127.0.0.1:8080/api/reports/1"
+curl.exe -i "http://127.0.0.1:8080/api/reports/1"
+```
 
-# Testy jednostkowe 
-.\.venv\Scripts\python.exe -m pytest --ignore=tests/test_containerized_system.py --ignore=tests/test_gateway_integration.py -q
+```powershell
+# Pobranie powiadomień (i ewentualne wymuszenie konsumpcji zdarzeń)
+curl.exe -i -X POST "http://127.0.0.1:8080/api/notifications/consume"
+curl.exe -i "http://127.0.0.1:8080/api/notifications"
+```
 
-# Testy integracyjne
-.\.venv\Scripts\python.exe -m pytest tests/test_gateway_integration.py tests/test_containerized_system.py -v -s
+- **Wykonanie testów automatycznych (pytest):**
 
-# Zatrzymanie z zachowaniem danych / z wyczyszczeniem wolumenów
+```powershell
+$env:PYTHONPATH = "."
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+- **Przykładowe logi i potwierdzenia działania:**
+
+Wynik docker compose ps: wszystkie kontenery (eureka, api-gateway, mikrousługi domenowe, redis, rabbitmq) widoczne jako Up (oraz healthy tam, gdzie zdefiniowano healthcheck), bez pętli restartów.
+
+Wynik pytest -q: wszystkie testy jednostkowe z atrapami oraz testy integracyjne wywołujące system przez bramkę :8080 kończą się statusem passed.
+
+Panele diagnostyczne oraz zrzuty ekranu potwierdzające działanie w katalogu docs/img/:
+
+Zatrzymanie środowiska:
+
+```powershell
+# Zatrzymanie kontenerów z zachowaniem wolumenów danych
 docker compose down
+```
+
+```powershell
+# Zatrzymanie kontenerów i usunięcie wolumenów
 docker compose down -v
 ```
 
-### Wyniki weryfikacji i eksperymentów kontenerowych
+## 7. Wyniki weryfikacji i eksperymentów awarii (LAB1–LAB6)
 
-| Scenariusz weryfikacyjny | Wykonane działanie | Oczekiwany rezultat | Rzeczywisty wynik i obserwacja | Wniosek techniczny |
-| :--- | :--- | :--- | :--- | :--- |
-| **Start całego środowiska z `compose.yaml`** | `docker compose up --build -d`, `docker compose ps`, panel Eureki | Kontenery zdrowe, usługi `UP` pod nazwami kontenerowymi | `eureka`, `redis`, `rabbitmq`, `report-service`, `notification-service` i `api-gateway` wstały i zarejestrowały się | `depends_on` z `service_healthy` porządkuje start, ale gotowość aplikacji trwa dłużej niż start procesu |
-| **Izolacja sieciowa portów** | Próba połączenia z hosta na `127.0.0.1:8101`, `8102`, `6379`, `5672` | Odrzucenie z hosta, ruch klientów tylko przez `:8080` | Porty z `expose` niedostępne z hosta; ruch między kontenerami działa po DNS | Mniejsza powierzchnia ekspozycji i brak kolizji portów na hoście |
-| **Pełny przepływ synchroniczny i cache (LAB1–LAB4)** | Zapis i odczyt przez bramkę (`X-Gateway: lab4`, `X-Cache: MISS/HIT`, wywołanie usługa–usługa z LAB3) | Poprawne odpowiedzi HTTP i działanie cache w kontenerze Redis | Żądania przechodzą przez `api-gateway` (`X-Gateway: lab4`), wywołania między usługami działają po nazwach DNS w sieci Compose, a kolejne odczyty zwracają `X-Cache: MISS` przy pierwszym zapytaniu i `X-Cache: HIT` przy kolejnych z Redis (`redis:6379`) | Komunikacja po nazwach usług w sieci Compose oraz wpięcie kontenerowego Redisa skracają czas powtarzanych odczytów bez wystawiania Redisa na hosta |
-| **Pełny przepływ asynchroniczny** | Publikacja zdarzenia przez bramkę i odbieranie zdarzenia przez `notification-service` z RabbitMQ | Zdarzenie przetworzone z ręcznym potwierdzeniem (`basic_ack`), powiadomienie widoczne w `/api/notifications` | Zdarzenie opublikowane przez `report-service` trafia do RabbitMQ i jest odbierane przez `notification-service` (`auto_ack=False`, `basic_ack`), a rekord powiadomienia pojawia się w odpowiedzi `GET /api/notifications` | Asynchroniczna wymiana zdarzeń przez RabbitMQ rozsprzęga `report-service` i `notification-service`, a walidacja schematu wejściowego chroni konsumenta przed błędnymi danymi |
-| **Trwałość SQLite po odtworzeniu kontenera** | Utworzenie zgłoszenia, `docker compose up -d --force-recreate report-service`, odczyt przez bramkę | Rekord nadal dostępny po podmianie kontenera | Zgłoszenie zostało w `/data/app.db` na wolumenie `report_data` | Nazwany wolumen oddziela dane od kontenera; czyści je dopiero `docker compose down -v` |
-| **Czas gotowości zależności** | Start stosu od zera i obserwacja logów `api-gateway` oraz usług | Brak trwałych błędów po dojściu zależności do `healthy` | Pierwsze wywołania przed odświeżeniem rejestru Eureki potrafią chwilowo zwrócić `503` | `service_healthy` nie usuwa opóźnienia rejestracji i cache w Eurece |
-| **Restart pojedynczego kontenera usługi** | `docker compose restart <usluga>` i obserwacja logów oraz powrotu komunikacji przez bramkę | Kontener uruchamia się ponownie, odnawia rejestrację i przywraca obsługę tras | Po `docker compose restart` wybranej usługi kontener wraca do stanu zdrowego, logi potwierdzają ponowne połączenie z `eureka`, `redis` i `rabbitmq`, a wywołania przez `api-gateway` wznawiają działanie | Usługi są odporne na restart pojedynczej instancji dzięki automatycznej rejestracji w Eurece, ponownym połączeniom do brokera/cache i trwałemu wolumenowi |
-
-### Wykorzystana dokumentacja techniczna (EK_03) i użycie AI
-
-| Źródło oficjalnej dokumentacji i wersja | Rozwiązywany problem | Zastosowana dyrektywa w `Dockerfile` / `compose.yaml` | Sposób weryfikacji działania |
+| Scenariusz / eksperyment | Warunki testu i działanie | Oczekiwany rezultat | Wynik rzeczywisty i wniosek |
 |---|---|---|---|
-| Docker Docs — Compose Specification / Control startup order (depends_on & healthcheck) | Wyścig usług przy starcie i próby łączenia z niegotowym brokerem, cache lub rejestrem usług. | `healthcheck` (`redis-cli ping`, `rabbitmq-diagnostics -q ping`) oraz `depends_on` z warunkiem `service_healthy` w `compose.yaml`. | `docker compose up --build -d`, podgląd statusów `healthy` w `docker compose ps` oraz sprawdzenie logów (`docker compose logs`). |
-| Docker Docs — Dockerfile reference (USER, RUN, volumes) | Brak uprawnień zapisu do bazy SQLite (`/data/app.db`) przy uruchamianiu procesu na użytkowniku nieuprzywilejowanym (`appuser`) oraz utrata danych po odtworzeniu kontenera. | `RUN mkdir -p /data && chown -R appuser:appuser /app /data` oraz `USER appuser` w `Dockerfile` + wolumen `report_data:/data` w `compose.yaml`. | Zapis rekordu przez bramkę, wykonanie `docker compose down` i ponowne `docker compose up -d`, następnie odczyt danych oraz testy `pytest`. |
+| Trwałość bazy na wolumenie | Utworzenie zasobu, `docker compose down`, `docker compose up -d`, ponowny odczyt `GET` | Dane zachowane na wolumenie po ponownym uruchomieniu kontenerów | Dane w bazie SQLite pozostają zachowane po odtworzeniu kontenerów; dopiero `docker compose down -v` czyści wolumen. |
+| Cache `MISS` -> `HIT` i awaria Redis | Pierwsze `GET /api/reports/{id}`, drugie `GET /api/reports/{id}`, a następnie zatrzymanie `redis` i kolejny `GET` | Pierwszy odczyt `MISS`, drugi `HIT`, a po awarii Redis `BYPASS` i poprawna odpowiedź `200 OK` | `X-Cache` zmienia się zgodnie z cyklem `MISS` -> `HIT`, a po zatrzymaniu Redis usługa działa dalej w trybie `BYPASS` bez przerywania odczytu. |
+| Awaria brokera / brak dostępności `NOTIFICATION-SERVICE` | Zatrzymanie `rabbitmq` lub wywołanie `/api/notifications/consume` przy niedostępnym brokerze | Kontrolowany błąd `503 Service Unavailable` | Usługa zwraca `503 Service Unavailable`, zachowuje własną dostępność (`200` na `/health`) i wraca do działania po uruchomieniu brokera. |
+| Brak trasy (`404` w bramce) vs brak zasobu (`404` w usłudze) | Wywołanie nieistniejącej ścieżki na `:8080` oraz `GET /api/reports/999999` | Oba przypadki zwracają `404`, ale nagłówek `X-Gateway: lab4` pojawia się tylko przy odpowiedzi z usługi | Brak trasy kończy się w bramce (`404` bez nagłówka usługi), natomiast brak rekordu zwraca `404` z usługi przez bramkę (`X-Gateway: lab4`). |
+| Buforowanie w RabbitMQ i duplikat `event_id` | Publikacja zdarzenia przy wyłączonym konsumencie, włączenie konsumenta, ponowne wysłanie tego samego `event_id` | Wiadomość oczekuje w kolejce i jest przetwarzana tylko raz mimo duplikatu | Wiadomość pozostaje bezpiecznie w kolejce, po włączeniu konsumenta jest potwierdzana (`basic_ack`), a duplikat `event_id` jest pomijany bez dublowania stanu. |
+| Izolacja portów (`expose`) | Próba połączenia bezpośrednio z hosta na wewnętrzny port mikrousługi lub Redis | Brak dostępu z zewnątrz z pominięciem bramki (`127.0.0.1:8080`) | Porty usług i Redis są widoczne tylko w sieci wewnętrznej Docker Compose (`expose`), a ruch zewnętrzny przechodzi przez `api-gateway`. |
 
-#### Zakres wykorzystania narzędzi AI oraz sposób samodzielnej weryfikacji konfiguracji
+- **Zrzuty ekranu potwierdzające działanie (`docs/img/`):**
+  - ![Status uruchomionych kontenerów](docs/img/01_docker_compose_ps.png)
+  - ![Inspekcja wolumenu report_data](docs/img/02_volume_inspect_report_data.png)
+  - ![Inspekcja kontenera api-gateway](docs/img/03_inspect_api_gateway.png)
+  - ![Inspekcja kontenera eureka](docs/img/04_inspect_eureka.png)
+  - ![Inspekcja kontenera notification-service](docs/img/06_inspect_notification_service.png)
+  - ![Inspekcja kontenera rabbitmq](docs/img/07_inspect_rabbitmq.png)
+  - ![Inspekcja kontenera redis](docs/img/08_inspect_redis.png)
+  - ![Widok zarejestrowanych usług w panelu Eureka](docs/img/09_eureka_dashboard.png)
+  - ![Konfiguracja aplikacji Gateway](docs/img/10_gateway_application_java.png)
+  - ![Test nagłówków zapytania curl przez Gateway](docs/img/11_curl_gateway_header.png)
+  - ![Wymiany w panelu RabbitMQ](docs/img/12_rabbitmq_exchanges.png)
+  - ![Kolejki w panelu RabbitMQ](docs/img/13_rabbitmq_queues.png)
+  - ![Logi usługi notification-service](docs/img/14_logs_notification_service.png)
+  - ![Test działania bramki API Gateway](docs/img/15_test_gateway.png)
+  - ![Wyniki testów pytest](docs/img/16_pytest_results.png)
+  - ![Inspekcja danych raportu](docs/img/17_inspect_report_data.png)
 
-- **Zakres wykorzystania AI:** AI wspierało redagowanie i porządkowanie treści sprawozdania na podstawie przygotowanej konfiguracji projektu `LAB6`.
-- **Samodzielna weryfikacja konfiguracji:** wszystkie zmiany zostały sprawdzone na środowisku lokalnym — zweryfikowano pliki `compose.yaml`, `Dockerfile` oraz `.dockerignore`, usunięto konflikt portu `8080` z kontenerem `adminer`, poprawiono uprawnienia katalogu `/data` dla `appuser`, sprawdzono statusy kontenerów (`docker compose ps`), logi (`docker compose logs`), panel Eureki (`127.0.0.1:8761`), trwałość bazy SQLite po `docker compose down` / `up -d` oraz uruchomiono testy `pytest`.
+  - ![Diagram architektury systemu](docs/img/diagram_01_architektura_systemu.png)
+  - ![Diagram przepływu synchronicznego - Cache](docs/img/diagram_02_przeplyw_synchroniczny_cache.png)
+  - ![Diagram przepływu asynchronicznego - RabbitMQ](docs/img/diagram_03_przeplyw_asynchroniczny_rabbitmq.png)
+  - ![Diagram granic domenowych DDD](docs/img/diagram_04_granice_domenowe_ddd.png)
+
+
 
 ---
 
-### Podsumowanie architektury projektu semestralnego (LAB1–LAB6)
+## 8. Wykorzystana dokumentacja techniczna (EK_03) oraz deklaracja AI
 
-#### Rozliczenie wymaganych mikrousług i komponentów
+- **Wykorzystane źródła dokumentacji technicznej:**
+  - **FastAPI (`>=0.115,<1.0`), Pydantic (`>=2.0`), Uvicorn (`>=0.30,<1.0`):** budowa endpointów REST, walidacja danych wejściowych (`422`), obsługa błędów domenowych (`404`, `409`, `502`, `503`) oraz cykl życia aplikacji (*lifespan*).
+  - **SQLAlchemy (`>=2.0,<2.1`):** definicja modeli relacyjnych, zarządzanie sesjami i transakcjami na bazie SQLite.
+  - **Redis (`redis>=5,<7`):** implementacja wzorca *cache-aside*, czas wygasania wpisów (`TTL`), usuwanie kluczy (`DEL`) oraz odporność na brak połączenia (`BYPASS`).
+  - **Netflix Eureka / `py-eureka-client` (`0.13.3`):** rejestracja instancji, cykliczne odświeżanie (*heartbeat*) oraz odnajdywanie usług po nazwie logicznej.
+  - **Spring Cloud Gateway:** konfiguracja tras `lb://NAZWA-USŁUGI`, filtr `StripPrefix=1`, nagłówek `X-Gateway` oraz limity czasu żądań.
+  - **RabbitMQ:** trwałe wymienniki i kolejki, odbiór z `auto_ack=False`, jawne potwierdzanie (`basic_ack` / `basic_nack`) oraz idempotentność po `event_id`.
+  - **Docker i Docker Compose:** budowanie obrazów (`Dockerfile`, `.dockerignore`), izolacja sieciowa (`expose` vs `ports`), `healthcheck` oraz trwałe wolumeny.
 
-- **`report-service`:**
-  - *Obiekty domenowe:* `Report` (zgłoszenie, status przetwarzania, metadane, powiązanie z działem oraz komentarze).
-  - *Właściciel danych:* `report-service` (baza SQLite `/data/app.db` na wolumenie `report_data` oraz pamięć cache odczytów w `redis`).
-- **`notification-service`:**
-  - *Obiekty domenowe:* powiadomienia oraz schematy zdarzeń wejściowych (`NotificationEventIn` / rekordy powiadomień).
-  - *Właściciel danych:* `notification-service` (baza SQLite `/data/notifications.db` na wolumenie `notification_data`).
-- **`api-gateway`:** punkt wejścia i routing ruchu HTTP (`:8080`), przekazywanie nagłówków kontekstowych (np. `X-Gateway`) oraz kierowanie zapytań do instancji odnalezionych w `eureka` (*właściciel konfiguracji routingu:* `api-gateway`).
-- **`eureka`, `redis` oraz `rabbitmq`:** komponenty infrastruktury obsługujące rejestr instancji usług (`:8761`), pamięć cache (`:6379`) oraz asynchroniczną wymianę zdarzeń i choreografię sagi (`:5672`, panel `:15672`).
+- **Podział prac:**
+  - Projekt realizowany indywidualnie — pełny zakres implementacji mikrousług domenowych, integracji z infrastrukturą (Eureka, API Gateway, Redis, RabbitMQ), konfiguracji Docker Compose, testów jednostkowych i integracyjnych oraz dokumentacji wykonał **Autor 1 (`Bartosz Winczowski`, nr albumu: `131534`)**.
 
-#### Zapewnienie wysokiej spójności (*cohesion*) i luźnego sprzężenia (*coupling*)
-
-- **Wysoka spójność (*cohesion*):** usługi skupiają się na jednym obszarze domenowym i powiązanych z nim regułach (`report-service` na cyklu życia zgłoszeń, a `notification-service` na odbiorze zdarzeń i obsłudze powiadomień).
-- **Luźne sprzężenie (*coupling*):** komponenty komunikują się przez nazwy DNS w sieci Docker Compose, kontrakty HTTP oraz zdarzenia w `rabbitmq` bez stałych adresów IP i bez bezpośredniego dostępu do cudzej bazy danych lub pliku SQLite.
-- **Unikanie antywzorca monolitu rozproszonego:** usługi można budować, restartować i rozwijać niezależnie, a wieloetapowe procesy opierają się na zdarzeniach i niezależnych krokach zamiast wymuszać jednoczesne wdrażanie wszystkich usług.
-- **Unikanie nadmiernego współdzielenia modeli (*DRY*):** każda usługa utrzymuje własne modele domenowe i struktury danych, wymieniając uzgodnione kontrakty żądań/odpowiedzi lub zdarzeń. Wspólna biblioteka modeli łącząca wewnętrzne encje kilku usług zwiększa sprzężenie i utrudnia niezależne zmiany.
-
-#### Komunikacja synchroniczna vs asynchroniczna
-
-- **Komunikacja synchroniczna (`API Gateway` + `Eureka`):** klient wysyła żądanie do `api-gateway`, bramka sprawdza w `eureka` adres usługi i od razu przekazuje ruch dalej. Stosowana tam, gdzie wymagana jest natychmiastowa odpowiedź; jej ograniczeniem jest konieczność pełnej dostępności usługi docelowej w momencie zapytania.
-- **Komunikacja asynchroniczna (`RabbitMQ` + `Saga` — choreografia):** producent (`report-service`) publikuje zdarzenie do `rabbitmq` i nie blokuje się na pełnym przetworzeniu dalszych kroków. W choreografii nie ma centralnego koordynatora — konsumenci (`notification-service`) reagują na zdarzenia i aktualizują swój stan, co wymaga dbania o idempotentność oraz poprawną obsługę potwierdzeń (`basic_ack` / `basic_nack`).
-
-#### Ewolucja API, wzorzec *Strangler Fig*, CI/CD oraz migracja na `Kubernetes`
-
-- **Ewolucja i wersjonowanie API:** nowe pola dodawane są jako opcjonalne, aby zachować kompatybilność wsteczną. W przypadku zmian łamiących kontrakt wystawiana jest nowa ścieżka na bramce, a stara wersja jest wygaszana stopniowo.
-- **Wzorzec *Strangler Fig* za bramką:** system można migrować przyrostowo — nowe funkcjonalności wdrażane są obok istniejących, a `api-gateway` przekierowuje na nie wybrany ruch. Po przejściu testów na nową usługę kierowany jest cały ruch, a starszy kod jest usuwany.
-- **Potok CI/CD:** w etapie *CI* uruchamiane są testy jednostkowe, budowane są obrazy Dockera oraz wykonywane testy integracyjne `pytest` na uruchomionych kontenerach. W etapie *CD* gotowe obrazy trafiają do rejestru i wdrażane są na środowisko docelowe (z automatycznym wycofaniem w przypadku błędu startu).
-- **Wdrożenie na `Kubernetes`:** usługi z `compose.yaml` odwzorowywane są na zasoby `Deployment` (lub `StatefulSet` dla komponentów stanowych), nazwy w sieci na `Service`, a ruch zewnętrzny do bramki na `Ingress`. Kontrole `healthcheck` przekładają się na `livenessProbe` i `readinessProbe`, konfiguracja i sekrety na `ConfigMap` / `Secret`, natomiast wolumeny `report_data` i `notification_data` na `PersistentVolumeClaim` montowane pod `/data`.
+- **Informacja o weryfikacji sugestii AI:**
+  - Narzędzia AI wykorzystywano pomocniczo do porządkowania treści dokumentacji, struktury diagramów oraz szablonów testów i konfiguracji. Każdy fragment był weryfikowany pod kątem zgodności z rzeczywistym kodem źródłowym, nazwami usług i portami w projekcie oraz testowany lokalnie w `pytest` i środowisku Docker Compose.
