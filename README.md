@@ -2,9 +2,9 @@
 
 ### Autorzy i kompletność systemu z LAB1–LAB6
 
-- Autorzy i indywidualny wkład każdej osoby w parze (wskazanie co najmniej dwóch różnych mikrousług zaimplementowanych przez każdą osobę w projekcie semestralnym):
-Bartosz Winczowski — zaprojektowanie, implementacja, integracja i konteneryzacja systemu mikrousług (report-service, notification-service, api-gateway, eureka-server) z infrastrukturą (redis, rabbitmq), wolumenem trwałym (report_data) oraz testami jednostkowymi i integracyjnymi (pytest).
-- Zestaw skonteneryzowanych komponentów własnego projektu:
+- **Autorzy i indywidualny wkład każdej osoby w parze (wskazanie co najmniej dwóch różnych mikrousług zaimplementowanych przez każdą osobę w projekcie semestralnym):**
+  - **Bartosz Winczowski** — zaprojektowanie, implementacja, integracja i konteneryzacja systemu mikrousług (report-service, notification-service, api-gateway, eureka-server) z infrastrukturą (redis, rabbitmq), wolumenem trwałym (report_data) oraz testami jednostkowymi i integracyjnymi (pytest).
+- **Zestaw skonteneryzowanych komponentów własnego projektu:**
 - **`report-service` (`docker/Dockerfile.report`, port `8101`):** przechowuje i modyfikuje dane zgłoszeń IT w bazie SQLite oraz wpisy w pamięci cache Redis; odpowiada za operacje na encjach raportowych i publikuje zdarzenia `report.*` do RabbitMQ (stanu nie aktualizuje z kolejki).
 - **`notification-service` (`docker/Dockerfile.notification`, port `8102`):** odbiera i przetwarza zdarzenia z `RabbitMQ`, udostępnia powiadomienia, rejestruje się w `Eureka Server` i współpracuje z `report-service`.
 - **`eureka` (`./eureka-server/Dockerfile`, port `8761`):** utrzymuje rejestr aktywnych instancji usług na porcie `8761` i posiada weryfikację stanu (`healthcheck`).
@@ -67,8 +67,6 @@ Sieć Docker Compose:
 
 ### Uwierzytelnianie, role i granice odpowiedzialności
 
-### Uwierzytelnianie, role i granice odpowiedzialności
-
 - **Uwierzytelnianie:** `JWT` (`Authorization: Bearer ...`) dla użytkowników oraz `X-API-Key` dla integracji; obie ścieżki mapowane są do jednego obiektu `Principal` bez ufania nagłówkom ról przesyłanym przez klienta.
 - **Role i izolacja działów:** `reporter` tworzy zgłoszenia w swoim dziale, `tech` przejmuje i zamyka zgłoszenia swojego działu, natomiast `admin` widzi wszystkie działy, cofa `during -> unsolved` oraz usuwa rekordy.
 - **`report-service`:** pilnuje deduplikacji aktywnych zgłoszeń po `(department_id, report_type, canonical_text)`, przypisania `assigned_to` przy przejściu w `during`, blokady przejęcia cudzego `during` (`409`), stanu końcowego `solved` (`409`) oraz obsługi komentarzy (`report_comments`).
@@ -112,7 +110,7 @@ docker compose down -v
 | Źródło oficjalnej dokumentacji i wersja | Rozwiązywany problem | Zastosowana dyrektywa w `Dockerfile` / `compose.yaml` | Sposób weryfikacji działania |
 |---|---|---|---|
 | Docker Docs — Compose Specification / Control startup order (depends_on & healthcheck) | Wyścig usług przy starcie i próby łączenia z niegotowym brokerem, cache lub rejestrem usług. | `healthcheck` (`redis-cli ping`, `rabbitmq-diagnostics -q ping`) oraz `depends_on` z warunkiem `service_healthy` w `compose.yaml`. | `docker compose up --build -d`, podgląd statusów `healthy` w `docker compose ps` oraz sprawdzenie logów (`docker compose logs`). |
-| Docker Docs — Dockerfile reference (USER, RUN, volumes) | Brak uprawnień zapisu do bazy SQLite (`/data/app.db`) przy uruchamianiu procesu na użytkowniku nieuprzywilejowanym (`appuser`) oraz utrata danych po odtworzeniu kontenera. | `RUN mkdir -p /data && chown -R appuser:appuser /app /data` oraz `USER appuser` w `Dockerfile` + wolumen `report_data:/data w compose.yaml`. | Zapis rekordu przez bramkę, wykonanie `docker compose down` i ponowne `docker compose up -d`, następnie odczyt danych oraz testy `pytest`. |
+| Docker Docs — Dockerfile reference (USER, RUN, volumes) | Brak uprawnień zapisu do bazy SQLite (`/data/app.db`) przy uruchamianiu procesu na użytkowniku nieuprzywilejowanym (`appuser`) oraz utrata danych po odtworzeniu kontenera. | `RUN mkdir -p /data && chown -R appuser:appuser /app /data` oraz `USER appuser` w `Dockerfile` + wolumen `report_data:/data` w `compose.yaml`. | Zapis rekordu przez bramkę, wykonanie `docker compose down` i ponowne `docker compose up -d`, następnie odczyt danych oraz testy `pytest`. |
 
 #### Zakres wykorzystania narzędzi AI oraz sposób samodzielnej weryfikacji konfiguracji
 
