@@ -37,12 +37,14 @@ Projekt realizowany w trybie indywidualnym:
 |  - baza SQLite (wolumen report_data) |          |  Własne dane:                        |
 |  - cache Redis (TTL, X-Cache)        |          |  - stan powiadomień w usłudze        |
 +--------------------------------------+          +--------------------------------------+
-            ▲                       .                     |
-            |                       .                     |
-            |                       . (zdarzenia z        | (HTTP REST przez
-            |                       .  event_id przez      |  nazwę w Eurece)
-            |                       .  RabbitMQ)           ▼
-            +-----------------------+---------------------+
+   ▲                                                       |
+   |  (HTTP REST przez nazwę w Eurece:                     |
+   |   NOTIFICATION-SERVICE -> REPORT-SERVICE)             |
+   +-------------------------------------------------------+
+   |                                                       ▲
+   |  (zdarzenia z event_id przez RabbitMQ:                |
+   |   REPORT-SERVICE -> NOTIFICATION-SERVICE)             |
+   +-------------------------------------------------------+
 ```
 
 
@@ -84,7 +86,7 @@ Projekt realizowany w trybie indywidualnym:
     * Błędy: `404 Not Found` (z nagłówkiem `X-Gateway: lab4`), gdy zgłoszenie o podanym `id` nie istnieje.
   * `GET /api/notifications` oraz `POST /api/notifications/consume` (bramka kieruje do `NOTIFICATION-SERVICE`):
     * Odpowiedź (`200 OK`, nagłówek `X-Gateway: lab4`): zwraca listę zarejestrowanych powiadomień utworzonych na podstawie zdarzeń.
-    * Błędy: `503 Service Unavailable` wyzwala pobranie/przetworzenie oczekujących zdarzeń z kolejki powiadomień.
+    * Błędy: `503 Service Unavailable` oznacza niedostępność usługi lub brokera.
 
 * **Pamięć podręczna Redis (`cache-aside`):**
   * **Klucz i `TTL`:** wpisy w Redis przechowują zserializowany JSON zgłoszenia pod kluczem opartym o identyfikator zasobu (np. `report:{id}`) z określonym czasem wygaśnięcia `TTL`.
@@ -190,23 +192,22 @@ docker compose down -v
   - ![Inspekcja wolumenu report_data](docs/img/02_volume_inspect_report_data.png)
   - ![Inspekcja kontenera api-gateway](docs/img/03_inspect_api_gateway.png)
   - ![Inspekcja kontenera eureka](docs/img/04_inspect_eureka.png)
-  - ![Inspekcja kontenera notification-service](docs/img/06_inspect_notification_service.png)
-  - ![Inspekcja kontenera rabbitmq](docs/img/07_inspect_rabbitmq.png)
-  - ![Inspekcja kontenera redis](docs/img/08_inspect_redis.png)
-  - ![Widok zarejestrowanych usług w panelu Eureka](docs/img/09_eureka_dashboard.png)
-  - ![Konfiguracja aplikacji Gateway](docs/img/10_gateway_application_java.png)
-  - ![Test nagłówków zapytania curl przez Gateway](docs/img/11_curl_gateway_header.png)
-  - ![Wymiany w panelu RabbitMQ](docs/img/12_rabbitmq_exchanges.png)
-  - ![Kolejki w panelu RabbitMQ](docs/img/13_rabbitmq_queues.png)
-  - ![Logi usługi notification-service](docs/img/14_logs_notification_service.png)
-  - ![Test działania bramki API Gateway](docs/img/15_test_gateway.png)
-  - ![Wyniki testów pytest](docs/img/16_pytest_results.png)
-  - ![Inspekcja danych raportu](docs/img/17_inspect_report_data.png)
+  - ![Inspekcja kontenera notification-service](docs/img/05_inspect_notification_service.png)
+  - ![Inspekcja kontenera rabbitmq](docs/img/06_inspect_rabbitmq.png)
+  - ![Inspekcja kontenera redis](docs/img/07_inspect_redis.png)
+  - ![Widok zarejestrowanych usług w panelu Eureka](docs/img/08_eureka_dashboard.png)
+  - ![Konfiguracja aplikacji Gateway](docs/img/09_gateway_application_java.png)
+  - ![Test nagłówków zapytania curl przez Gateway](docs/img/10_curl_gateway_header.png)
+  - ![Wymiany w panelu RabbitMQ](docs/img/11_rabbitmq_exchanges.png)
+  - ![Kolejki w panelu RabbitMQ](docs/img/12_rabbitmq_queues.png)
+  - ![Logi usługi notification-service](docs/img/13_logs_notification_service.png)
+  - ![Wyniki testów pytest](docs/img/14_pytest_results.png)
+  - ![Inspekcja danych raportu](docs/img/15_inspect_report_data.png)
 
-  - ![Diagram architektury systemu](docs/img/diagram_01_architektura_systemu.png)
-  - ![Diagram przepływu synchronicznego - Cache](docs/img/diagram_02_przeplyw_synchroniczny_cache.png)
-  - ![Diagram przepływu asynchronicznego - RabbitMQ](docs/img/diagram_03_przeplyw_asynchroniczny_rabbitmq.png)
-  - ![Diagram granic domenowych DDD](docs/img/diagram_04_granice_domenowe_ddd.png)
+  - ![Diagram architektury systemu](docs/img1/diagram_01_architektura_systemu.png)
+  - ![Diagram przepływu synchronicznego - Cache](docs/img1/diagram_02_przeplyw_synchroniczny_cache.png)
+  - ![Diagram przepływu asynchronicznego - RabbitMQ](docs/img1/diagram_03_przeplyw_asynchroniczny_rabbitmq.png)
+  - ![Diagram granic domenowych DDD](docs/img1/diagram_04_granice_domenowe_ddd.png)
 
 
 
@@ -215,12 +216,14 @@ docker compose down -v
 ### Wykorzystana dokumentacja techniczna (EK_03) oraz deklaracja AI
 
 - **Wykorzystane źródła dokumentacji technicznej:**
-  - **FastAPI (`>=0.115,<1.0`), Pydantic (`>=2.0`), Uvicorn (`>=0.30,<1.0`):** budowa endpointów REST, walidacja danych wejściowych (`422`), obsługa błędów domenowych (`404`, `409`, `502`, `503`) oraz cykl życia aplikacji (*lifespan*).
+  - **FastAPI (`>=0.115,<1.0`), Pydantic (`>=2.0`) oraz Uvicorn (`>=0.30,<1.0`):** budowa endpointów REST, walidacja danych wejściowych (`422`), obsługa błędów domenowych (`404`, `409`, `502`, `503`), cykl życia aplikacji (*lifespan*) oraz obsługa ruchu w bramce API.
+  - **HTTPX (`>=0.27,<1.0`):** synchroniczne i asynchroniczne wywołania HTTP między usługami i bramką z kontrolą limitów czasu (`timeout`) oraz w testach integracyjnych.
   - **SQLAlchemy (`>=2.0,<2.1`):** definicja modeli relacyjnych, zarządzanie sesjami i transakcjami na bazie SQLite.
   - **Redis (`redis>=5,<7`):** implementacja wzorca *cache-aside*, czas wygasania wpisów (`TTL`), usuwanie kluczy (`DEL`) oraz odporność na brak połączenia (`BYPASS`).
   - **Netflix Eureka / `py-eureka-client` (`0.13.3`):** rejestracja instancji, cykliczne odświeżanie (*heartbeat*) oraz odnajdywanie usług po nazwie logicznej.
-  - **Spring Cloud Gateway:** konfiguracja tras `lb://NAZWA-USŁUGI`, filtr `StripPrefix=1`, nagłówek `X-Gateway` oraz limity czasu żądań.
-  - **RabbitMQ:** trwałe wymienniki i kolejki, odbiór z `auto_ack=False`, jawne potwierdzanie (`basic_ack` / `basic_nack`) oraz idempotentność po `event_id`.
+  - **RabbitMQ / `pika` (`>=1.3,<2.0`):** trwałe wymienniki i kolejki, publikacja oraz odbiór zdarzeń z `auto_ack=False`, jawne potwierdzanie (`basic_ack` / `basic_nack`) i idempotentność po `event_id`.
+  - **PyJWT (`>=2.8,<3.0`):** obsługa tokenów JWT w uwierzytelnianiu żądań.
+  - **pytest (`>=8,<10`):** uruchamianie testów jednostkowych, komponentowych oraz integracyjnych.
   - **Docker i Docker Compose:** budowanie obrazów (`Dockerfile`, `.dockerignore`), izolacja sieciowa (`expose` vs `ports`), `healthcheck` oraz trwałe wolumeny.
 
 - **Podział prac:**
