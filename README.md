@@ -188,25 +188,76 @@ docker compose down -v
 | Izolacja portów (`expose`) | Próba połączenia bezpośrednio z hosta na wewnętrzny port mikrousługi lub Redis | Brak dostępu z zewnątrz z pominięciem bramki (`127.0.0.1:8080`) | Porty usług i Redis są widoczne tylko w sieci wewnętrznej Docker Compose (`expose`), a ruch zewnętrzny przechodzi przez `api-gateway`. |
 
 - **Zrzuty ekranu potwierdzające działanie (`docs/img/`):**
-  - ![Status uruchomionych kontenerów](docs/img/01_docker_compose_ps.png)
-  - ![Inspekcja wolumenu report_data](docs/img/02_volume_inspect_report_data.png)
-  - ![Inspekcja kontenera api-gateway](docs/img/03_inspect_api_gateway.png)
-  - ![Inspekcja kontenera eureka](docs/img/04_inspect_eureka.png)
-  - ![Inspekcja kontenera notification-service](docs/img/05_inspect_notification_service.png)
-  - ![Inspekcja kontenera rabbitmq](docs/img/06_inspect_rabbitmq.png)
-  - ![Inspekcja kontenera redis](docs/img/07_inspect_redis.png)
-  - ![Widok zarejestrowanych usług w panelu Eureka](docs/img/08_eureka_dashboard.png)
-  - ![Konfiguracja aplikacji Gateway](docs/img/09_gateway_application_java.png)
-  - ![Test nagłówków zapytania curl przez Gateway](docs/img/10_curl_gateway_header.png)
-  - ![Wymiany w panelu RabbitMQ](docs/img/11_rabbitmq_exchanges.png)
-  - ![Kolejki w panelu RabbitMQ](docs/img/12_rabbitmq_queues.png)
-  - ![Logi usługi notification-service](docs/img/13_logs_notification_service.png)
-  - ![Wyniki testów pytest](docs/img/14_pytest_results.png)
-  - ![Inspekcja danych raportu](docs/img/15_inspect_report_data.png)
+ 1. **Stan usług w Docker Compose (`docker compose ps`):**
+     ![Status uruchomionych kontenerów](docs/img/01_docker_compose_ps.png)
+     *Potwierdza uruchomienie usług (`Up`) oraz status `(healthy)` dla komponentów z `healthcheck`.*
 
+  2. **Inspekcja wolumenu `report_data` (`docker volume inspect`):**
+     ![Inspekcja wolumenu report_data](docs/img/02_volume_inspect_report_data.png)
+     *Potwierdza utworzenie nazwanego wolumenu przechowującego trwałe dane bazy SQLite.*
+
+  3. **Inspekcja kontenera `api-gateway` (`docker inspect lab6-api-gateway`):**
+     ![Inspekcja kontenera api-gateway](docs/img/03_inspect_api_gateway.png)
+     *Potwierdza aktywny proces kontenera bramy (`State.Status: "running"`).*
+
+  4. **Inspekcja kontenera `eureka` (`docker inspect lab6-eureka`):**
+     ![Inspekcja kontenera eureka](docs/img/04_inspect_eureka.png)
+     *Potwierdza uruchomienie serwera rejestracji usług oraz jego stan.*
+
+  5. **Inspekcja kontenera `report-service` (`docker inspect lab6-report-service`):**
+     ![Inspekcja kontenera report-service](docs/img/05_inspect_report_service.png)
+     *Potwierdza uruchomienie aplikacji z argumentami `--host 0.0.0.0 --port 8101`, stan `running` oraz `Health.Status: "healthy"`.*
+
+  6. **Inspekcja kontenera `notification-service` (`docker inspect lab6-notification-service`):**
+     ![Inspekcja kontenera notification-service](docs/img/06_inspect_notification_service.png)
+     *Potwierdza aktywny proces usługi powiadomień oraz konfigurację kontenera.*
+
+  7. **Inspekcja kontenera `rabbitmq` (`docker inspect lab6-rabbitmq`):**
+     ![Inspekcja kontenera rabbitmq](docs/img/07_inspect_rabbitmq.png)
+     *Potwierdza uruchomienie brokera wiadomości oraz jego status gotowości.*
+
+  8. **Inspekcja kontenera `redis` (`docker inspect lab6-redis`):**
+     ![Inspekcja kontenera redis](docs/img/08_inspect_redis.png)
+     *Potwierdza uruchomienie pamięci podręcznej Redis wykorzystywanej przez warstwę `cache-aside`.*
+
+  9. **Widok zarejestrowanych usług w panelu Eureka:**
+     ![Widok zarejestrowanych usług w panelu Eureka](docs/img/09_eureka_dashboard.png)
+     *Potwierdza rejestrację instancji usług w rejestrze i ich widoczność dla bramki oraz komunikacji międzyusługowej.*
+     
+  10. **Test nagłówków zapytania `curl` przez bramkę:**
+      ![Test nagłówków zapytania curl przez Gateway](docs/img/10_curl_gateway_header.png)
+      *Potwierdza przekazywanie żądań przez bramkę oraz obecność nagłówka `X-Gateway: lab4`.*
+
+  11. **Wymiany (`Exchanges`) w panelu RabbitMQ:**
+      ![Wymiany w panelu RabbitMQ](docs/img/11_rabbitmq_exchanges.png)
+      *Potwierdza konfigurację wymiennika zdarzeń w brokerze RabbitMQ.*
+
+  12. **Kolejki (`Queues`) w panelu RabbitMQ:**
+      ![Kolejki w panelu RabbitMQ](docs/img/12_rabbitmq_queues.png)
+      *Potwierdza istnienie i bindowanie kolejek obsługujących zdarzenia powiadomień.*
+
+  13. **Logi usługi `notification-service` (`docker compose logs`):**
+      ![Logi usługi notification-service](docs/img/13_logs_notification_service.png)
+      *Potwierdza odbieranie i przetwarzanie zdarzeń z kolejki bez błędów krytycznych.*
+
+  14. **Wyniki testów automatycznych (`pytest`):**
+      ![Wyniki testów pytest](docs/img/14_pytest_results.png)
+      *Potwierdza zaliczenie testów weryfikujących logikę, integrację oraz zachowanie systemu.*
+
+  15. **Inspekcja danych raportu / bazy:**
+      ![Inspekcja danych raportu](docs/img/15_inspect_report_data.png)
+      *Potwierdza zapis i trwałość rekordów zgłoszeń po wykonaniu operacji na systemie.*
+
+  16. **Diagram architektury systemu:**
   - ![Diagram architektury systemu](docs/img1/diagram_01_architektura_systemu.png)
+
+  17. **Diagram przepływu synchronicznego - Cache:**
   - ![Diagram przepływu synchronicznego - Cache](docs/img1/diagram_02_przeplyw_synchroniczny_cache.png)
+
+  18. **Diagram przepływu asynchronicznego - RabbitMQ:**
   - ![Diagram przepływu asynchronicznego - RabbitMQ](docs/img1/diagram_03_przeplyw_asynchroniczny_rabbitmq.png)
+
+  19. **Diagram granic domenowych DDD:**
   - ![Diagram granic domenowych DDD](docs/img1/diagram_04_granice_domenowe_ddd.png)
 
 
