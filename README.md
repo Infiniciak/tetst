@@ -188,7 +188,7 @@ docker compose down -v
 | Izolacja portów (`expose`) | Próba połączenia bezpośrednio z hosta na wewnętrzny port mikrousługi lub Redis | Brak dostępu z zewnątrz z pominięciem bramki (`127.0.0.1:8080`) | Porty usług i Redis są widoczne tylko w sieci wewnętrznej Docker Compose (`expose`), a ruch zewnętrzny przechodzi przez `api-gateway`. |
 
 - **Zrzuty ekranu potwierdzające działanie (`docs/img/`):**
- 1. **Stan usług w Docker Compose (`docker compose ps`):**
+  1. **Stan usług w Docker Compose (`docker compose ps`):**
      ![Status uruchomionych kontenerów](docs/img/01_docker_compose_ps.png)
      *Potwierdza uruchomienie usług (`Up`) oraz status `(healthy)` dla komponentów z `healthcheck`.*
 
@@ -223,42 +223,46 @@ docker compose down -v
   9. **Widok zarejestrowanych usług w panelu Eureka:**
      ![Widok zarejestrowanych usług w panelu Eureka](docs/img/09_eureka_dashboard.png)
      *Potwierdza rejestrację instancji usług w rejestrze i ich widoczność dla bramki oraz komunikacji międzyusługowej.*
+
+  10. **Konfiguracja / podgląd bramki:**
+      ![Konfiguracja aplikacji Gateway](docs/img/10_gateway_application_java.png)
+      *Potwierdza konfigurację trasowania i punktów końcowych bramki.*
      
-  10. **Test nagłówków zapytania `curl` przez bramkę:**
-      ![Test nagłówków zapytania curl przez Gateway](docs/img/10_curl_gateway_header.png)
+  11. **Test nagłówków zapytania `curl` przez bramkę:**
+      ![Test nagłówków zapytania curl przez Gateway](docs/img/11_curl_gateway_header.png)
       *Potwierdza przekazywanie żądań przez bramkę oraz obecność nagłówka `X-Gateway: lab4`.*
 
-  11. **Wymiany (`Exchanges`) w panelu RabbitMQ:**
-      ![Wymiany w panelu RabbitMQ](docs/img/11_rabbitmq_exchanges.png)
+  12. **Wymiany (`Exchanges`) w panelu RabbitMQ:**
+      ![Wymiany w panelu RabbitMQ](docs/img/12_rabbitmq_exchanges.png)
       *Potwierdza konfigurację wymiennika zdarzeń w brokerze RabbitMQ.*
 
-  12. **Kolejki (`Queues`) w panelu RabbitMQ:**
-      ![Kolejki w panelu RabbitMQ](docs/img/12_rabbitmq_queues.png)
+  13. **Kolejki (`Queues`) w panelu RabbitMQ:**
+      ![Kolejki w panelu RabbitMQ](docs/img/13_rabbitmq_queues.png)
       *Potwierdza istnienie i bindowanie kolejek obsługujących zdarzenia powiadomień.*
 
-  13. **Logi usługi `notification-service` (`docker compose logs`):**
-      ![Logi usługi notification-service](docs/img/13_logs_notification_service.png)
+  14. **Logi usługi `notification-service` (`docker compose logs`):**
+      ![Logi usługi notification-service](docs/img/14_logs_notification_service.png)
       *Potwierdza odbieranie i przetwarzanie zdarzeń z kolejki bez błędów krytycznych.*
 
-  14. **Wyniki testów automatycznych (`pytest`):**
-      ![Wyniki testów pytest](docs/img/14_pytest_results.png)
+  15. **Wyniki testów automatycznych (`pytest`):**
+      ![Wyniki testów pytest](docs/img/15_pytest_results.png)
       *Potwierdza zaliczenie testów weryfikujących logikę, integrację oraz zachowanie systemu.*
 
-  15. **Inspekcja danych raportu / bazy:**
-      ![Inspekcja danych raportu](docs/img/15_inspect_report_data.png)
+  16. **Inspekcja danych raportu / bazy:**
+      ![Inspekcja danych raportu](docs/img/16_inspect_report_data.png)
       *Potwierdza zapis i trwałość rekordów zgłoszeń po wykonaniu operacji na systemie.*
 
-  16. **Diagram architektury systemu:**
-  - ![Diagram architektury systemu](docs/img1/diagram_01_architektura_systemu.png)
+  17. **Diagram architektury systemu:**
+  - ![Diagram architektury systemu](docs/img/diagram_01_architektura_systemu.png)
 
-  17. **Diagram przepływu synchronicznego - Cache:**
-  - ![Diagram przepływu synchronicznego - Cache](docs/img1/diagram_02_przeplyw_synchroniczny_cache.png)
+  18. **Diagram przepływu synchronicznego - Cache:**
+  - ![Diagram przepływu synchronicznego - Cache](docs/img/diagram_02_przeplyw_synchroniczny_cache.png)
 
-  18. **Diagram przepływu asynchronicznego - RabbitMQ:**
-  - ![Diagram przepływu asynchronicznego - RabbitMQ](docs/img1/diagram_03_przeplyw_asynchroniczny_rabbitmq.png)
+  19. **Diagram przepływu asynchronicznego - RabbitMQ:**
+  - ![Diagram przepływu asynchronicznego - RabbitMQ](docs/img/diagram_03_przeplyw_asynchroniczny_rabbitmq.png)
 
-  19. **Diagram granic domenowych DDD:**
-  - ![Diagram granic domenowych DDD](docs/img1/diagram_04_granice_domenowe_ddd.png)
+  20. **Diagram granic domenowych DDD:**
+  - ![Diagram granic domenowych DDD](docs/img/diagram_04_granice_domenowe_ddd.png)
 
 
 
