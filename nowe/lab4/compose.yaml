@@ -1,0 +1,13 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: lab4-redis
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  eureka:
+    build:
+      context: ./eureka-server
+    container_name: lab4-eureka
+    ports:
+      - "127.0.0.1:8761:8761"
