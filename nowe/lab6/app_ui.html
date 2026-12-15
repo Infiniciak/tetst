@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Helpdesk — Zgłoszenia IT</title>
+  <style>
+    :root { --bg:#f5f6f8; --card:#fff; --line:#dcdfe4; --ink:#172b4d; --muted:#5e6c84; --pri:#0c66e4; --hi:#c9372c; }
+    * { box-sizing:border-box; }
+    body { margin:0; font:14px/1.45 system-ui,sans-serif; background:var(--bg); color:var(--ink); }
+    header { display:flex; gap:12px; align-items:center; justify-content:space-between; padding:12px 20px; background:var(--card); border-bottom:1px solid var(--line); }
+    main { max-width:1120px; margin:20px auto; padding:0 16px; display:grid; gap:16px; grid-template-columns:1.4fr 1fr; }
+    @media (max-width:860px) { main { grid-template-columns:1fr; } }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    input, select, textarea, button { font:inherit; padding:7px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+    textarea { width:100%; min-height:68px; resize:vertical; }
+    button { cursor:pointer; }
+    button.primary { background:var(--pri); color:#fff; border-color:var(--pri); }
+    .item { padding:10px 0; border-top:1px solid var(--line); display:flex; gap:10px; justify-content:space-between; align-items:flex-start; }
+    .item:first-child { border-top:0; padding-top:0; }
+    .badge { font-size:12px; padding:2px 7px; border-radius:99px; background:#ebecf0; }
+    .badge.high { background:#ffeceb; color:var(--hi); }
+    .muted { color:var(--muted); font-size:12px; }
+    #banner { max-width:1120px; margin:12px auto 0; padding:0 16px; color:var(--hi); min-height:18px; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Helpdesk IT</strong>
+    <div class="row">
+      <label class="muted" for="account">Konto</label>
+      <select id="account">
+        <option value="reporter:1:anna">anna — reporter (dział 1)</option>
+        <option value="tech:1:marek" selected>marek — tech (dział 1)</option>
+        <option value="tech:2:piotr">piotr — tech (dział 2)</option>
+        <option value="admin::szef">szef — admin (wszystkie)</option>
+      </select>
+      <button id="refreshBtn" type="button">Odśwież</button>
+    </div>
+  </header>
+
+  <div id="banner" role="alert"></div>
+
+  <main>
+    <section class="card">
+      <form id="createForm" style="margin-bottom:16px;">
+        <div class="row" style="margin-bottom:8px;">
+          <select id="type">
+            <option value="hardware">Sprzęt</option>
+            <option value="network">Sieć</option>
+            <option value="software">Oprogramowanie</option>
+          </select>
+          <select id="dept" hidden>
+            <option value="1">Dział 1</option>
+            <option value="2">Dział 2</option>
+            <option value="10">Dział 10</option>
+          </select>
+          <button class="primary" type="submit">Zgłoś problem</button>
+        </div>
+        <textarea id="desc" required placeholder="Co nie działa i gdzie? (np. Drukarka pokój 204)"></textarea>
+      </form>
+      <div id="reports"></div>
+    </section>
+
+    <section class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+        <strong>Skrzynka powiadomień</strong>
+        <label class="muted"><input id="unreadOnly" type="checkbox" checked /> Tylko nieprzeczytane</label>
+      </div>
+      <div id="notifs"></div>
+    </section>
+  </main>
+
+  <script>
+    const API = `${location.origin}/api`;
+    const state = { user: null, token: null };
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const showErr = (msg = '') => { document.getElementById('banner').textContent = msg; };
+
+    async function switchAccount() {
+      const username = document.getElementById('account').value.split(':').pop();
+      const res = await fetch('/auth/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showErr(data.detail || 'Błąd logowania');
+      state.user = data;
+      document.getElementById('dept').hidden = data.role !== 'admin';
+      await refresh();
+    }
+
+    async function api(path, method = 'GET', body) {
+      const res = await fetch(`${API}${path}`, {
+        method,
+        credentials: 'same-origin',
+        headers: body ? { 'Content-Type': 'application/json' } : {},
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const text = await res.text();
+      const data = text ? JSON.parse(text) : null;
+      if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`);
+      return data;
+    }
+
+    async function addComment(reportId) {
+      const body = prompt('Doprecyzowanie dla zgłoszenia:');
+      if (!body || !body.trim()) return;
+      try {
+        await api(`/reports/${reportId}/comments`, 'POST', { body: body.trim() });
+        await refresh();
+      } catch (e) {
+        showErr(e.message);
+      }
+    }
+
+    setInterval(() => {
+      if (!document.hidden && state.user) refresh();
+    }, 5000);
+
+    function reportActions(r) {
+      const { role, subject } = state.user;
+      const btns = [];
+      if ((role === 'tech' || role === 'admin') && r.status === 'unsolved') {
+        btns.push(`<button onclick="setStatus(${r.id},'during')">Przejmij</button>`);
+      }
+      if (r.status === 'during' && (role === 'admin' || (role === 'tech' && r.assigned_to === subject))) {
+        btns.push(`<button class="primary" onclick="setStatus(${r.id},'solved')">Zamknij</button>`);
+      }
+      if (r.status === 'during' && role === 'admin') {
+        btns.push(`<button onclick="setStatus(${r.id},'unsolved')">Zwolnij</button>`);
+      }
+      if (role === 'admin') {
+        btns.push(`<button onclick="removeReport(${r.id})">Usuń</button>`);
+      }
+      return btns.join(' ');
+    }
+
+    async function refresh() {
+      showErr('');
+      try {
+        const unread = document.getElementById('unreadOnly').checked;
+        const [reports, notifs] = await Promise.all([
+          api('/reports'),
+          api(`/notifications?unread_only=${unread}`),
+        ]);
+        const rank = { high: 0, normal: 1, low: 2 };
+        notifs.sort((a, b) => (rank[a.priority] ?? 9) - (rank[b.priority] ?? 9) || b.id - a.id);
+
+        document.getElementById('reports').innerHTML = reports.length
+          ? reports.map((r) => `
+              <div class="item">
+                <div>
+                  <div><strong>#${r.id}</strong> ${esc(r.description)}</div>
+                  <div class="muted">dział ${r.department_id} · ${esc(r.report_type)} · zgłosił ${esc(r.reported_by)}${r.assigned_to ? ` · prowadzi ${esc(r.assigned_to)}` : ''}</div>
+                </div>
+                <div class="row"><span class="badge">${esc(r.status)}</span>${reportActions(r)}</div>
+              </div>`).join('')
+          : '<div class="muted">Brak zgłoszeń w Twoim zakresie.</div>';
+
+        document.getElementById('notifs').innerHTML = notifs.length
+          ? notifs.map((n) => `
+              <div class="item">
+                <div>
+                  <div><span class="badge ${esc(n.priority)}">${esc(n.priority)}</span> ${esc(n.message)}</div>
+                  <div class="muted">${n.is_read ? `potwierdził ${esc(n.acknowledged_by)}` : 'czeka na potwierdzenie'}</div>
+                </div>
+                ${n.is_read ? '' : `<button onclick="ack(${n.id})">Potwierdź</button>`}
+              </div>`).join('')
+          : '<div class="muted">Skrzynka pusta.</div>';
+      } catch (e) {
+        showErr(e.message);
+      }
+    }
+
+    async function setStatus(id, status) {
+      try { await api(`/reports/${id}/status`, 'PATCH', { status }); await refresh(); }
+      catch (e) { showErr(e.message); }
+    }
+    async function removeReport(id) {
+      try { await api(`/reports/${id}`, 'DELETE'); await refresh(); }
+      catch (e) { showErr(e.message); }
+    }
+    async function ack(id) {
+      try { await api(`/notifications/${id}/read`, 'PATCH'); await refresh(); }
+      catch (e) { showErr(e.message); }
+    }
+
+    document.getElementById('createForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const desc = document.getElementById('desc');
+      const department_id = state.user.role === 'admin'
+        ? Number(document.getElementById('dept').value)
+        : state.user.department_id;
+      try {
+        await api('/reports', 'POST', {
+          department_id,
+          reported_by: state.user.subject,
+          report_type: document.getElementById('type').value,
+          description: desc.value,
+        });
+        desc.value = '';
+        await refresh();
+      } catch (err) {
+        showErr(err.message);
+      }
+    });
+
+    document.getElementById('account').addEventListener('change', switchAccount);
+    document.getElementById('unreadOnly').addEventListener('change', refresh);
+    document.getElementById('refreshBtn').addEventListener('click', refresh);
+    switchAccount();
+  </script>
+</body>
+</html>

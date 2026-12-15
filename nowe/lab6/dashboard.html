@@ -1,0 +1,1200 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PAWOOM LAB6 - panel</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 18px;
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: 14px;
+      background: #f4f4f2;
+      color: #222;
+      line-height: 1.4;
+    }
+    .wrap {
+      max-width: 1080px;
+      margin: 0 auto;
+    }
+    header {
+      background: #fff;
+      border: 1px solid #d4d4d0;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+    }
+    header h1 {
+      margin: 0 0 4px;
+      font-size: 20px;
+    }
+    header p {
+      margin: 0;
+      color: #555;
+      font-size: 13px;
+    }
+    .bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid #e6e6e2;
+    }
+    .mode-btn {
+      padding: 6px 12px;
+      border: 1px solid #999;
+      background: #eee;
+      color: #222;
+      cursor: pointer;
+    }
+    .mode-btn.active {
+      background: #2b579a;
+      color: #fff;
+      border-color: #2b579a;
+    }
+    .api-box {
+      display: none;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-top: 10px;
+      padding: 10px;
+      background: #fafaf8;
+      border: 1px solid #dcdcd6;
+    }
+    .api-box.visible {
+      display: flex;
+    }
+    input, select, textarea {
+      font: inherit;
+      padding: 5px 7px;
+      border: 1px solid #b8b8b2;
+      background: #fff;
+      color: #222;
+    }
+    textarea {
+      width: 100%;
+      min-height: 58px;
+      resize: vertical;
+    }
+    button {
+      font: inherit;
+      padding: 5px 10px;
+      border: 1px solid #888;
+      background: #f0f0ec;
+      color: #222;
+      cursor: pointer;
+    }
+    button:hover { background: #e4e4de; }
+    button:disabled { opacity: 0.6; cursor: default; }
+    .btn-primary {
+      background: #2b579a;
+      border-color: #2b579a;
+      color: #fff;
+    }
+    .btn-primary:hover { background: #23477f; }
+    .btn-green {
+      background: #2e7d32;
+      border-color: #2e7d32;
+      color: #fff;
+    }
+    .btn-green:hover { background: #256628; }
+    .btn-red {
+      background: #b71c1c;
+      border-color: #b71c1c;
+      color: #fff;
+    }
+    .btn-red:hover { background: #961717; }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .stat {
+      background: #fff;
+      border: 1px solid #d4d4d0;
+      padding: 10px 12px;
+    }
+    .stat small {
+      display: block;
+      color: #666;
+      font-size: 12px;
+    }
+    .stat b {
+      font-size: 17px;
+    }
+    .pill {
+      display: inline-block;
+      padding: 2px 7px;
+      font-size: 12px;
+      border: 1px solid #ccc;
+      background: #eee;
+    }
+    .pill-up { background: #e8f5e9; border-color: #81c784; color: #1b5e20; }
+    .pill-down { background: #ffebee; border-color: #e57373; color: #b71c1c; }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    @media (max-width: 820px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .box {
+      background: #fff;
+      border: 1px solid #d4d4d0;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+    .grid .box { margin-bottom: 0; }
+    .box h2 {
+      margin: 0 0 10px;
+      font-size: 16px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid #e6e6e2;
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: 110px 1fr 130px;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    @media (max-width: 600px) {
+      .form-grid { grid-template-columns: 1fr; }
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+      font-size: 13px;
+    }
+    th, td {
+      border: 1px solid #dcdcd6;
+      padding: 6px 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: #f2f2ee; }
+    .cmd-list {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    @media (max-width: 780px) {
+      .cmd-list { grid-template-columns: 1fr; }
+    }
+    .cmd-item {
+      border: 1px solid #dcdcd6;
+      background: #fafaf8;
+      padding: 8px 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .cmd-item code {
+      display: block;
+      font-size: 12px;
+      color: #444;
+      word-break: break-all;
+    }
+    .cmd-actions {
+      display: flex;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+    .log-box {
+      max-height: 420px;
+      overflow: auto;
+      border: 1px solid #dcdcd6;
+      background: #fafaf8;
+      padding: 8px;
+    }
+    .log-entry {
+      padding: 7px 6px;
+      border-bottom: 1px solid #e5e5df;
+      font-size: 13px;
+    }
+    .log-entry:last-child { border-bottom: none; }
+    .log-200 { color: #1b5e20; }
+    .log-400 { color: #b45309; }
+    .log-500 { color: #b71c1c; }
+    .log-info { color: #2b579a; }
+    .muted { color: #666; font-size: 12px; }
+    .test-box {
+      margin-top: 6px;
+      padding: 8px 10px;
+      background: #fff;
+      border: 1px solid #d4d4d0;
+    }
+    .progress {
+      height: 7px;
+      background: #f5c6cb;
+      border: 1px solid #ccc;
+      margin: 6px 0 8px;
+    }
+    .progress-fill {
+      height: 100%;
+      background: #2e7d32;
+    }
+    details {
+      margin-top: 6px;
+      border: 1px solid #dcdcd6;
+      background: #fafaf8;
+      padding: 4px 8px;
+    }
+    summary { cursor: pointer; font-weight: bold; }
+    .test-row {
+      padding: 3px 0 3px 10px;
+      border-top: 1px solid #eaeae4;
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .tag {
+      font-family: Consolas, monospace;
+      font-size: 12px;
+      background: #ecece6;
+      padding: 1px 5px;
+    }
+    pre {
+      margin: 6px 0 0;
+      padding: 8px;
+      background: #f2f2ee;
+      border: 1px solid #dcdcd6;
+      white-space: pre-wrap;
+      font-size: 12px;
+      max-height: 220px;
+      overflow: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>PAWOOM LAB6 - zgloszenia i powiadomienia</h1>
+      <p>prosty panel do testowania API Gateway, Redis cache, RabbitMQ i komend z zajec</p>
+
+      <div class="bar">
+        <button id="btnModeSim" class="mode-btn active" onclick="setMode('sim')">Symulacja</button>
+        <button id="btnModeApi" class="mode-btn" onclick="setMode('api')">API Gateway</button>
+        <button onclick="testHealthEndpoints()">Sprawdz /health</button>
+        <button onclick="resetSimulationState()">Reset symulacji</button>
+      </div>
+
+      
+      <div id="apiConfigBox" class="api-box">
+        <label>API: <input type="text" id="baseUrlInput" value="http://127.0.0.1:8099" size="26" /></label>
+        <label>Runner: <input type="text" id="runnerUrlInput" value="http://127.0.0.1:8099" size="22" /></label>
+        <select id="authMode">
+          <option value="jwt">JWT (Bearer)</option>
+          <option value="apikey">X-API-Key</option>
+          <option value="http://127.0.0.1:8099">API Gateway przez runner (:8099 -> :8080/api)</option>
+        </select>
+        <input id="authValue" type="password" placeholder="Wklej JWT albo X-API-Key" />
+        <button id="saveAuth" type="button">Zapisz auth</button>
+        <button type="button" onclick="saveAuthConfig(); handleConnectClick(this)">Polacz</button>
+      </div>
+
+     <div class="bar">
+        <button onclick="checkInfra('all')">Sprawdz wszystko</button>
+        <button onclick="checkInfra('eureka')">Eureka</button>
+        <button onclick="checkInfra('redis')">Redis</button>
+        <button onclick="checkInfra('rabbitmq')">RabbitMQ</button>
+        <button onclick="checkInfra('report')">Report</button>
+        <button onclick="checkInfra('notification')">Notification</button>
+        <a href="http://localhost:8761" target="_blank">Panel Eureka</a>
+        <a href="http://localhost:15672" target="_blank">Panel RabbitMQ</a>
+      </div>
+
+    <div class="stats">
+      <div class="stat">
+        <small>Zgloszenia</small>
+        <b id="statReports">0</b>
+      </div>
+      <div class="stat">
+        <small>Powiadomienia</small>
+        <b id="statNotifications">0</b>
+      </div>
+      <div class="stat">
+        <small>Kolejka (symulacja)</small>
+        <b id="statQueue">0</b>
+      </div>
+      <div class="stat">
+        <small>Cache</small>
+        <b id="statCacheInfo">X-Cache: MISS</b>
+      </div>
+      <div class="stat">
+        <small>Ostatni kod HTTP</small>
+        <span id="statHttpCode" class="pill pill-up">200</span>
+      </div>
+    </div>
+
+    <div class="grid">
+      <section class="box">
+        <h2>Report Service - zgloszenia</h2>
+        <div class="form-grid">
+          <input type="number" id="deptInput" value="10" min="1" placeholder="Dzial ID" />
+          <input type="text" id="authorInput" value="Anna Nowak" placeholder="Zglaszajacy" />
+          <select id="typeInput">
+            <option value="Network">Network</option>
+            <option value="Software">Software</option>
+            <option value="Hardware">Hardware</option>
+            <option value="Access">Access</option>
+          </select>
+        </div>
+        <textarea id="descInput" placeholder="Opis problemu...">Brak internetu w sali 204</textarea>
+        <div class="row" style="margin-top:8px;">
+          <button class="btn-primary" onclick="createReport()">Dodaj (POST /reports)</button>
+          <button onclick="fillSampleReport()">Losowy przyklad</button>
+          <button onclick="refreshAll()">Odswiez GET /reports</button>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Dzial / Autor</th>
+              <th>Opis</th>
+              <th>Status</th>
+              <th>Akcje</th>
+            </tr>
+          </thead>
+          <tbody id="reportsTableBody"></tbody>
+        </table>
+      </section>
+
+      <section class="box">
+        <h2>Notification Service - powiadomienia</h2>
+        <div class="row">
+          <button class="btn-green" onclick="consumeQueue()">POST /notifications/consume</button>
+          <button onclick="testMissingNotification404()">Test 404 (/9999/read)</button>
+          <button id="btnBroker" onclick="toggleBroker()">Broker: OK</button>
+        </div>
+        <p class="muted">W trybie API consumer w tle zwykle zbiera eventy sam, wiec consume moze zwrocic 0.</p>
+
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Event</th>
+              <th>Tresc</th>
+              <th>Stan</th>
+              <th>Akcja</th>
+            </tr>
+          </thead>
+          <tbody id="notificationsTableBody"></tbody>
+        </table>
+      </section>
+    </div>
+
+    <section id="rulesTestPanel" style="margin-top:16px;padding:12px;border:1px solid #d0d7de;border-radius:6px;">
+      <h3 style="margin:0 0 8px;">Testy reguł i auth</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <button type="button" onclick="useDevJwt('admin', null, 'szef')">JWT: admin</button>
+        <button type="button" onclick="useDevJwt('tech', 1, 'marek')">JWT: tech (dział 1)</button>
+        <button type="button" onclick="useDevJwt('tech', 2, 'piotr')">JWT: tech (dział 2)</button>
+        <button type="button" onclick="useDevJwt('reporter', 1, 'anna')">JWT: reporter (dział 1)</button>
+        <button type="button" onclick="useApiKeyPreset('dev-ingest-dept-1')">API Key: ingest d1</button>
+        <button type="button" onclick="runBusinessSmoke()">Odpal test reguł</button>
+      </div>
+      <pre id="rulesTestOut" style="margin:0;padding:8px;background:#f6f8fa;white-space:pre-wrap;"></pre>
+    </section>
+
+
+    <section class="box">
+      <h2>Docker Compose i pytest (runner_server.py)</h2>
+      <div class="row">
+        <button onclick="downloadPs1Script()">Pobierz lab6-runner.ps1</button>
+        <button onclick="checkRunnerHealth()">Sprawdz runner (:8099)</button>
+      </div>
+      <p class="muted">Jak runner nie dziala, klikaj Kopiuj i wklejaj w PowerShellu w folderze lab6.</p>
+      <div id="commandsList" class="cmd-list"></div>
+    </section>
+
+    <section class="box">
+      <div class="row" style="justify-content:space-between;margin-bottom:6px;">
+        <h2 style="border:none;margin:0;padding:0;">Logi, HTTP i wyniki testow</h2>
+        <button onclick="clearLogs()">Wyczysc</button>
+      </div>
+      <div id="logConsole" class="log-box"></div>
+    </section>
+  </div>
+
+  <script>
+    const COMMANDS = [
+      { id: 'up', label: 'Build & Start', cmd: 'docker compose up --build -d' },
+      { id: 'ps', label: 'Status kontenerow', cmd: 'docker compose ps' },
+      { id: 'logs', label: 'Logi uslug', cmd: 'docker compose logs --tail=60 api-gateway report-service notification-service' },
+      { id: 'restart_notif', label: 'Restart notification', cmd: 'docker compose restart notification-service' },
+      { id: 'pytest_unit', label: 'Pytest (jednostkowe)', cmd: '.\.venv\Scripts\python.exe -m pytest --ignore=tests/test_containerized_system.py -v --tb=short -W ignore --no-header' },
+      { id: 'pytest_report', label: 'Pytest: report-service', cmd: '.\.venv\Scripts\python.exe -m pytest tests/test_report_service.py -v --tb=short -W ignore --no-header' },
+      { id: 'pytest_notif', label: 'Pytest: notification-service', cmd: '.\.venv\Scripts\python.exe -m pytest tests/test_notification_service.py -v --tb=short -W ignore --no-header' },
+      { id: 'pytest_gateway', label: 'Pytest: gateway / cache', cmd: '.\.venv\Scripts\python.exe -m pytest tests/test_gateway_cache.py -v --tb=short -W ignore --no-header' },
+      { id: 'pytest_int', label: 'Pytest (kontenery)', cmd: '.\.venv\Scripts\python.exe -m pytest tests/test_containerized_system.py -v --tb=short -W ignore --no-header' },
+      { id: 'down', label: 'Stop (zostaw dane)', cmd: 'docker compose down' },
+      { id: 'down_v', label: 'Stop + usun wolumeny', cmd: 'docker compose down -v' }
+    ];
+
+    const SAMPLES = [
+      { department_id: 10, reported_by: 'Anna Nowak', report_type: 'Network', description: 'Brak polaczenia z drukarka sieciowa na 2 pietrze' },
+      { department_id: 20, reported_by: 'Piotr Zielinski', report_type: 'Software', description: 'Blad certyfikatu w kliencie poczty' },
+      { department_id: 20, reported_by: 'Katarzyna Wojcik', report_type: 'Access', description: 'Uprawnienia do repozytorium Git' },
+      { department_id: 30, reported_by: 'Marek Kowalski', report_type: 'Hardware', description: 'Nie dziala drugi monitor przy stanowisku 4' }
+    ];
+
+    function createInitialState() {
+      return {
+        mode: 'sim',
+        brokerDown: false,
+        nextReportId: 3,
+        nextNotifId: 2,
+        eventCounter: 102,
+        readCacheIds: new Set(),
+        reports: [
+          {
+            id: 1,
+            department_id: 10,
+            reported_by: 'Anna Nowak',
+            report_type: 'Network',
+            description: 'Brak polaczenia z drukarka sieciowa na 2 pietrze',
+            status: 'unsolved'
+          },
+          {
+            id: 2,
+            department_id: 20,
+            reported_by: 'Piotr Zielinski',
+            report_type: 'Software',
+            description: 'Blad certyfikatu w kliencie poczty',
+            status: 'during'
+          }
+        ],
+        notifications: [
+          {
+            id: 1,
+            event_id: 'evt-init-101',
+            event_type: 'report.created',
+            report_id: 1,
+            department_id: 10,
+            status: 'unsolved',
+            message: 'Nowe zgloszenie #1 (Network): Brak polaczenia z drukarka sieciowa na 2 pietrze',
+            is_read: false
+          }
+        ],
+        queue: []
+      };
+    }
+
+    let state = createInitialState();
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function getRunnerBase() {
+      const el = document.getElementById('runnerUrlInput');
+      return (el?.value || window.location.origin).trim().replace(/\/+$/, '');
+    }
+
+    async function mintDevJwt(role, departmentId, subject) {
+      const res = await fetch(`${getRunnerBase()}/dev-token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role, department_id: departmentId, subject }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      return data.token;
+    }
+
+    function applyAuthPreset(mode, value) {
+      document.getElementById('authMode').value = mode;
+      document.getElementById('authValue').value = value;
+      saveAuthConfig();
+    }
+
+    async function useDevJwt(role, departmentId, subject) {
+      const token = await mintDevJwt(role, departmentId, subject);
+      applyAuthPreset('jwt', token);
+      document.getElementById('rulesTestOut').textContent =
+        `Ustawiono JWT: role=${role}, dept=${departmentId ?? 'all'}, sub=${subject}`;
+    }
+
+    function useApiKeyPreset(key) {
+      applyAuthPreset('apikey', key);
+      document.getElementById('rulesTestOut').textContent = `Ustawiono X-API-Key: ${key}`;
+    }
+
+    async function rawCall(path, method, headers, body) {
+      const res = await fetch(`${getBaseUrl()}${path}`, {
+        method,
+        headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers,
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const text = await res.text();
+      let json = null;
+      try {
+        json = text ? JSON.parse(text) : null;
+      } catch {}
+      return { status: res.status, json, text };
+    }
+
+    async function runBusinessSmoke() {
+      const out = document.getElementById('rulesTestOut');
+      out.textContent = 'Uruchamiam...';
+
+      const reporterD1 = { Authorization: `Bearer ${await mintDevJwt('reporter', 1, 'anna')}` };
+      const techD1 = { Authorization: `Bearer ${await mintDevJwt('tech', 1, 'marek')}` };
+      const techD2 = { Authorization: `Bearer ${await mintDevJwt('tech', 2, 'piotr')}` };
+      const admin = { Authorization: `Bearer ${await mintDevJwt('admin', null, 'szef')}` };
+      const desc = `Smoke ${Date.now()}`;
+
+      const created = await rawCall('/reports', 'POST', reporterD1, {
+        department_id: 1,
+        reported_by: 'podszywacz',
+        report_type: ' Awaria ',
+        description: desc,
+      });
+      const id = created.json?.id;
+
+      const checks = [
+        ['Brak auth -> 401', (await rawCall('/reports', 'GET', {})).status, 401],
+        ['POST reporter -> 201', created.status, 201],
+        ['reported_by z JWT', created.json?.reported_by, 'anna'],
+        ['Duplikat opisu -> 409', (await rawCall('/reports', 'POST', reporterD1, {
+          department_id: 1,
+          reported_by: 'anna',
+          report_type: 'awaria',
+          description: desc,
+        })).status, 409],
+        ['reporter PATCH -> 403', (await rawCall(`/reports/${id}/status`, 'PATCH', reporterD1, { status: 'during' })).status, 403],
+        ['tech dział 2 PATCH -> 403', (await rawCall(`/reports/${id}/status`, 'PATCH', techD2, { status: 'during' })).status, 403],
+        ['unsolved -> during -> 200', (await rawCall(`/reports/${id}/status`, 'PATCH', techD1, { status: 'during' })).status, 200],
+        ['during -> solved -> 200', (await rawCall(`/reports/${id}/status`, 'PATCH', techD1, { status: 'solved' })).status, 200],
+        ['solved -> unsolved -> 409', (await rawCall(`/reports/${id}/status`, 'PATCH', techD1, { status: 'unsolved' })).status, 409],
+        ['solved -> during -> 409', (await rawCall(`/reports/${id}/status`, 'PATCH', admin, { status: 'during' })).status, 409],
+        ['tech DELETE -> 403', (await rawCall(`/reports/${id}`, 'DELETE', techD1)).status, 403],
+        ['admin DELETE -> 204', (await rawCall(`/reports/${id}`, 'DELETE', admin)).status, 204],
+      ];
+
+      out.textContent = checks
+        .map(([name, got, exp]) => `${got === exp ? 'PASS' : 'FAIL'} | ${name} (got=${got}, exp=${exp})`)
+        .join('\n');
+    }
+
+
+
+    function saveAuthConfig() {
+  const authModeEl = document.getElementById("authMode");
+  const authValueEl = document.getElementById("authValue");
+  sessionStorage.setItem("authMode", authModeEl.value);
+  sessionStorage.setItem("authValue", authValueEl.value.trim());
+}
+
+function getAuthHeaders() {
+  const mode = sessionStorage.getItem("authMode") || "jwt";
+  const value = (sessionStorage.getItem("authValue") || "").trim();
+  if (!value) return {};
+  if (mode === "jwt") return { Authorization: `Bearer ${value}` };
+  if (mode === "apikey") return { "X-API-Key": value };
+  return {};
+}
+
+document.getElementById("authMode").value =
+  sessionStorage.getItem("authMode") || "jwt";
+document.getElementById("authValue").value =
+  sessionStorage.getItem("authValue") || "";
+document.getElementById("saveAuth").addEventListener("click", saveAuthConfig);
+
+
+    function prettifyTestName(rawName) {
+      const idx = rawName.indexOf('[');
+      const base = idx === -1 ? rawName : rawName.slice(0, idx);
+      const param = idx === -1 ? '' : rawName.slice(idx);
+      const clean = base.split('::').pop().replace(/^test_/, '').replace(/_/g, ' ');
+      return { clean, param };
+    }
+
+    function renderPytestTree(text) {
+      const lineRe = /^(.+?\.py)::([^\s]+)\s+(PASSED|FAILED|ERROR|SKIPPED)(?:\s+\[[^\]]+\])?$/;
+      const groups = new Map();
+      const counts = { PASSED: 0, FAILED: 0, ERROR: 0, SKIPPED: 0 };
+
+      for (const raw of String(text).split(/\r?\n/)) {
+        const m = raw.trim().match(lineRe);
+        if (!m) continue;
+        const [, file, name, status] = m;
+        counts[status]++;
+        if (!groups.has(file)) groups.set(file, []);
+        groups.get(file).push({ name, status });
+      }
+      if (!groups.size) return null;
+
+      const total = counts.PASSED + counts.FAILED + counts.ERROR + counts.SKIPPED;
+      const failCount = counts.FAILED + counts.ERROR;
+      const passPct = total ? Math.round((counts.PASSED / total) * 100) : 0;
+      const timeMatch = String(text).match(/\bin\s+([\d.]+s)\b/);
+      const duration = timeMatch ? timeMatch[1] : '';
+
+      const mark = {
+        PASSED: '<strong style="color:#2e7d32;">[OK]</strong>',
+        FAILED: '<strong style="color:#b71c1c;">[FAIL]</strong>',
+        ERROR: '<strong style="color:#b71c1c;">[ERR]</strong>',
+        SKIPPED: '<strong style="color:#b45309;">[SKIP]</strong>'
+      };
+
+      const filesHtml = [...groups.entries()].map(([file, items]) => {
+        const fileFails = items.filter(i => i.status === 'FAILED' || i.status === 'ERROR').length;
+        const filePasses = items.filter(i => i.status === 'PASSED').length;
+        const rows = items.map(i => {
+          const { clean, param } = prettifyTestName(i.name);
+          const isFail = i.status === 'FAILED' || i.status === 'ERROR';
+          return `<div class="test-row" data-status="${isFail ? 'fail' : 'ok'}">${mark[i.status]}<span>${escapeHtml(clean)}</span>${param ? `<span class="tag">${escapeHtml(param)}</span>` : ''}</div>`;
+        }).join('');
+        return `<details ${fileFails ? 'open' : ''}><summary>${escapeHtml(file)} (${filePasses} ok${fileFails ? `, ${fileFails} fail` : ''})</summary>${rows}</details>`;
+      }).join('');
+
+      const filterJs = `const root=this.closest('[data-pytest-card]');root.querySelectorAll('[data-status=ok]').forEach(el=>el.style.display=this.checked?'none':'flex');root.querySelectorAll('details').forEach(d=>{if(this.checked&&d.querySelector('[data-status=fail]'))d.open=true;});`;
+
+      return `<div class="test-box" data-pytest-card><div class="row" style="justify-content:space-between;margin-bottom:4px;"><strong>${failCount ? `${failCount} z ${total} nie przeszlo` : `Przeszlo ${counts.PASSED}/${total}`}${duration ? ` (${escapeHtml(duration)})` : ''}</strong><label class="muted"><input type="checkbox" onchange="${filterJs}"> tylko bledy</label></div><div class="progress"><div class="progress-fill" style="width:${passPct}%;"></div></div>${filesHtml}<details ${failCount ? 'open' : ''}><summary>Surowy output</summary><pre>${escapeHtml(text)}</pre></details></div>`;
+    }
+
+    function formatLogDetail(text) {
+      const tree = renderPytestTree(text);
+      if (tree) return tree;
+      return `<pre>${escapeHtml(text)}</pre>`;
+    }
+
+    function logEvent(method, path, status, detail) {
+      const consoleEl = document.getElementById('logConsole');
+      if (consoleEl) {
+        const time = new Date().toLocaleTimeString('pl-PL');
+        let cls = 'log-info';
+        if (status >= 200 && status < 300) cls = 'log-200';
+        else if (status >= 400 && status < 500) cls = 'log-400';
+        else if (status >= 500) cls = 'log-500';
+
+        const entry = document.createElement('div');
+        entry.className = 'log-entry';
+        entry.innerHTML = `<span class="muted">[${time}]</span> <strong class="${cls}">${status}</strong> <span>${escapeHtml(method)} ${escapeHtml(path)}</span>${formatLogDetail(detail)}`;
+        consoleEl.prepend(entry);
+      }
+
+      const pill = document.getElementById('statHttpCode');
+      if (pill) {
+        pill.textContent = `${status}`;
+        pill.className = 'pill ' + (status < 400 ? 'pill-up' : 'pill-down');
+      }
+    }
+
+    function clearLogs() {
+      const consoleEl = document.getElementById('logConsole');
+      if (consoleEl) consoleEl.innerHTML = '';
+    }
+
+    function getBaseUrl() {
+      const raw = document.getElementById('baseUrlInput').value.trim().replace(/\/+$/, '');
+      if (!raw || raw.includes(':8080') || raw === window.location.origin) {
+        return `${window.location.origin}/api`;
+      }
+      return raw;
+    }
+
+    function getRunnerUrl() {
+      const raw = document.getElementById('runnerUrlInput').value.trim().replace(/\/+$/, '');
+      return raw || window.location.origin;
+    }
+
+    function resetSimulationState() {
+      state = createInitialState();
+      document.getElementById('statCacheInfo').textContent = 'X-Cache: MISS';
+      logEvent('RESET', '/sim', 200, 'Przywrocono stan poczatkowy');
+      renderAll();
+    }
+
+    function setMode(mode) {
+      state.mode = mode;
+      document.getElementById('btnModeSim')?.classList.toggle('active', mode === 'sim');
+      document.getElementById('btnModeApi')?.classList.toggle('active', mode === 'api');
+      document.getElementById('apiConfigBox')?.classList.toggle('visible', mode === 'api');
+
+      if (mode === 'api') {
+        logEvent('MODE', '/api', 200, 'Tryb API Gateway');
+        return refreshAll();
+      }
+      logEvent('MODE', '/sim', 200, 'Tryb symulacji');
+      renderAll();
+    }
+
+    async function handleConnectClick(btn) {
+      const prev = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Lacze...';
+      try {
+        await setMode('api');
+        btn.textContent = `OK (${state.reports.length}/${state.notifications.length})`;
+      } catch (err) {
+        btn.textContent = 'Blad';
+        logEvent('SYNC', getBaseUrl(), 500, err.message);
+      } finally {
+        setTimeout(() => {
+          btn.textContent = prev;
+          btn.disabled = false;
+        }, 1500);
+      }
+    }
+
+    function enqueueSimEvent(eventType, report, message) {
+      const evt = {
+        event_id: `evt-${state.eventCounter++}`,
+        event_type: eventType,
+        report_id: report.id,
+        department_id: report.department_id,
+        status: report.status,
+        message
+      };
+      if (state.brokerDown) {
+        logEvent('BROKER', eventType, 503, 'Broker wylaczony w symulacji - event nie trafil do kolejki');
+        return;
+      }
+      state.queue.push(evt);
+    }
+
+    async function fetchReports() {
+      const res = await fetch(`${getBaseUrl()}/reports`, {
+        headers: getAuthHeaders(),
+      });
+      const text = await res.text();
+      let data = null;
+      try {
+        data = text ? JSON.parse(text) : null;
+      } catch {
+        data = text;
+      }
+      if (!res.ok) {
+        logEvent(
+          'GET',
+          '/reports',
+          res.status,
+          typeof data === 'string' ? data : JSON.stringify(data),
+        );
+        return;
+      }
+      state.reports = Array.isArray(data) ? data : (data?.items ?? []);
+      const xCache = res.headers.get('X-Cache');
+      if (xCache) {
+        document.getElementById('statCacheInfo').textContent = `X-Cache: ${xCache}`;
+      }
+      renderAll();
+    }
+
+
+    async function fetchNotifications() {
+      const res = await fetch(`${getBaseUrl()}/notifications`, {
+        headers: getAuthHeaders(),
+      });
+      const text = await res.text();
+      let data = null;
+      try {
+        data = text ? JSON.parse(text) : null;
+      } catch {
+        data = text;
+      }
+      if (!res.ok) {
+        logEvent(
+          'GET',
+          '/notifications',
+          res.status,
+          typeof data === 'string' ? data : JSON.stringify(data),
+        );
+        return;
+      }
+      state.notifications = Array.isArray(data) ? data : (data?.items ?? []);
+      renderAll();
+    }
+
+
+    async function refreshAll() {
+      if (state.mode === 'sim') {
+        const key = state.reports.map(r => `${r.id}:${r.status}`).join(',');
+        const hit = state.readCacheIds.has(key);
+        state.readCacheIds.add(key);
+        document.getElementById('statCacheInfo').textContent = `X-Cache: ${hit ? 'HIT' : 'MISS'}`;
+        renderAll();
+        return;
+      }
+      await Promise.all([fetchReports(), fetchNotifications()]);
+      logEvent('SYNC', getBaseUrl(), 200, `Zgloszenia: ${state.reports.length}, powiadomienia: ${state.notifications.length}`);
+    }
+
+    function fillSampleReport() {
+      const s = SAMPLES[Math.floor(Math.random() * SAMPLES.length)];
+      document.getElementById('deptInput').value = s.department_id;
+      document.getElementById('authorInput').value = s.reported_by;
+      document.getElementById('typeInput').value = s.report_type;
+      document.getElementById('descInput').value = s.description;
+    }
+
+    async function createReport() {
+      const payload = {
+        department_id: Number(document.getElementById('deptInput').value) || 10,
+        reported_by: document.getElementById('authorInput').value.trim() || 'Jan Kowalski',
+        report_type: document.getElementById('typeInput').value,
+        description: document.getElementById('descInput').value.trim()
+      };
+      if (!payload.description) {
+        logEvent('POST', '/reports', 422, 'Opis nie moze byc pusty');
+        return;
+      }
+
+      if (state.mode === 'sim') {
+        const dup = state.reports.some(
+          r => r.department_id === payload.department_id &&
+            r.description.toLowerCase() === payload.description.toLowerCase()
+        );
+        if (dup) {
+          logEvent('POST', '/reports', 409, 'Duplikat zgloszenia w tym dziale');
+          return;
+        }
+        const report = { id: state.nextReportId++, ...payload, status: 'unsolved' };
+        state.reports.unshift(report);
+        state.readCacheIds.clear();
+        enqueueSimEvent('report.created', report, `Nowe zgloszenie #${report.id} (${report.report_type}): ${report.description}`);
+        logEvent('POST', '/reports', 201, `Dodano #${report.id}`);
+        renderAll();
+        return;
+      }
+
+      try {
+        const res = await fetch(`${getBaseUrl()}/reports`, {
+          method: 'POST',
+          headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        logEvent('POST', '/reports', res.status, JSON.stringify(data));
+        await refreshAll();
+      } catch (err) {
+        logEvent('POST', '/reports', 503, err.message);
+      }
+    }
+
+    async function updateReportStatus(reportId, status) {
+  const res = await fetch(`${getBaseUrl()}/reports/${reportId}/status`, {
+    method: 'PATCH',
+    headers: {
+      ...getAuthHeaders(),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ status }),
+  });
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = text;
+  }
+  if (!res.ok) {
+    logEvent(
+      'PATCH',
+      `/reports/${reportId}/status`,
+      res.status,
+      typeof data === 'string' ? data : JSON.stringify(data),
+    );
+    renderAll();
+    return;
+  }
+  await fetchReports();
+}
+
+
+    async function deleteReport(id) {
+      if (state.mode === 'sim') {
+        const idx = state.reports.findIndex(r => r.id === id);
+        if (idx === -1) return;
+        const [removed] = state.reports.splice(idx, 1);
+        state.readCacheIds.clear();
+        enqueueSimEvent('report.deleted', removed, `Usunieto zgloszenie #${removed.id}`);
+        logEvent('DELETE', `/reports/${id}`, 200, `Usunieto #${id}`);
+        renderAll();
+        return;
+      }
+
+      try {
+        const res = await fetch(`${getBaseUrl()}/reports/${id}`, { method: 'DELETE' });
+        const raw = await res.text();
+        logEvent('DELETE', `/reports/${id}`, res.status, raw || 'OK');
+        await refreshAll();
+      } catch (err) {
+        logEvent('DELETE', `/reports/${id}`, 503, err.message);
+      }
+    }
+
+    async function consumeQueue() {
+      if (state.mode === 'sim') {
+        if (state.brokerDown) {
+          logEvent('POST', '/notifications/consume', 503, 'Broker niedostepny');
+          return;
+        }
+        const count = state.queue.length;
+        while (state.queue.length) {
+          const evt = state.queue.shift();
+          state.notifications.unshift({
+            id: state.nextNotifId++,
+            ...evt,
+            is_read: false
+          });
+        }
+        logEvent('POST', '/notifications/consume', 200, `Przetworzono: ${count}`);
+        renderAll();
+        return;
+      }
+
+      try {
+        const res = await fetch(`${getBaseUrl()}/notifications/consume`, { method: 'POST' });
+        const data = await res.json();
+        logEvent('POST', '/notifications/consume', res.status, JSON.stringify(data));
+        await fetchNotifications();
+      } catch (err) {
+        logEvent('POST', '/notifications/consume', 503, err.message);
+      }
+    }
+
+    async function markNotificationRead(id) {
+      if (state.mode === 'sim') {
+        const n = state.notifications.find(x => x.id === id);
+        if (!n) return;
+        n.is_read = true;
+        logEvent('PATCH', `/notifications/${id}/read`, 200, 'Oznaczono jako przeczytane');
+        renderAll();
+        return;
+      }
+
+      try {
+        const res = await fetch(`${getBaseUrl()}/notifications/${id}/read`, { method: 'PATCH' });
+        const data = await res.json();
+        logEvent('PATCH', `/notifications/${id}/read`, res.status, JSON.stringify(data));
+        await fetchNotifications();
+      } catch (err) {
+        logEvent('PATCH', `/notifications/${id}/read`, 503, err.message);
+      }
+    }
+
+    function toggleBroker() {
+      state.brokerDown = !state.brokerDown;
+      const btn = document.getElementById('btnBroker');
+      btn.textContent = state.brokerDown ? 'Broker: OFF' : 'Broker: OK';
+      logEvent('BROKER', '/sim', state.brokerDown ? 503 : 200, state.brokerDown ? 'Symulacja awarii brokera' : 'Broker przywrocony');
+    }
+
+    async function testHealthEndpoints() {
+      if (state.mode === 'sim') {
+        logEvent('GET', '/health', 200, 'report-service: ok | notification-service: ok');
+        return;
+      }
+      try {
+        const res = await fetch(`${getBaseUrl()}/health`);
+        const raw = await res.text();
+        logEvent('GET', '/health', res.status, raw);
+      } catch (err) {
+        logEvent('GET', '/health', 503, err.message);
+      }
+    }
+
+    async function testMissingNotification404() {
+      if (state.mode === 'sim') {
+        logEvent('PATCH', '/notifications/9999/read', 404, 'Not Found: brak powiadomienia 9999');
+        return;
+      }
+      try {
+        const res = await fetch(`${getBaseUrl()}/notifications/9999/read`, { method: 'PATCH' });
+        const raw = await res.text();
+        logEvent('PATCH', '/notifications/9999/read', res.status, raw);
+      } catch (err) {
+        logEvent('PATCH', '/notifications/9999/read', 503, err.message);
+      }
+    }
+
+    function renderCommands() {
+      const container = document.getElementById('commandsList');
+      container.innerHTML = COMMANDS.map((c, idx) => `
+        <div class="cmd-item">
+          <div>
+            <strong>${escapeHtml(c.label)}</strong>
+            <code>${escapeHtml(c.cmd)}</code>
+          </div>
+          <div class="cmd-actions">
+            <button onclick="copyCmd(COMMANDS[${idx}].cmd)">Kopiuj</button>
+            <button class="btn-green" onclick="runViaLocalRunner(COMMANDS[${idx}].id, COMMANDS[${idx}].cmd, this)">Uruchom</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function copyCmd(cmd) {
+      navigator.clipboard?.writeText(cmd);
+      logEvent('COPY', '/clipboard', 200, cmd);
+    }
+
+    async function checkRunnerHealth() {
+      try {
+        const res = await fetch(`${getRunnerUrl()}/health`);
+        const raw = await res.text();
+        logEvent('GET', 'runner:/health', res.status, raw);
+      } catch (err) {
+        logEvent('GET', 'runner:/health', 503, `Runner nie odpowiada: ${err.message}`);
+      }
+    }
+
+    async function checkInfra(target) {
+  if (state.mode === 'sim') {
+    logEvent('INFRA', `/infra/${target}`, 200, 'Symulacja: usluga dziala');
+    return;
+  }
+  try {
+    const res = await fetch(`${window.location.origin}/infra/${target}`);
+    const data = await res.json();
+    const summary = Object.entries(data)
+      .map(([k, v]) => `${k}: ${v.ok ? 'OK' : 'ERR'} (${v.detail})`)
+      .join(' | ');
+    logEvent('INFRA', `/infra/${target}`, res.status, summary);
+  } catch (err) {
+    logEvent('INFRA', `/infra/${target}`, 503, err.message);
+  }
+}
+
+    async function runViaLocalRunner(cmdId, cmdText, btn) {
+      const prev = btn ? btn.textContent : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '...';
+      }
+      logEvent('RUN', cmdId, 202, `Start: ${cmdText}`);
+
+      try {
+        const res = await fetch(`${getRunnerUrl()}/run`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: cmdId, command: cmdText })
+        });
+        const raw = await res.text();
+        let detail = raw;
+        try {
+          const data = JSON.parse(raw);
+          detail = data.output ?? data.detail ?? raw;
+        } catch {}
+        logEvent('RUN', cmdId, res.status, String(detail));
+        if (btn) btn.textContent = res.ok ? 'OK' : `Blad ${res.status}`;
+      } catch (err) {
+        logEvent('RUN', cmdId, 503, `Brak polaczenia z runnerem: ${err.message}`);
+        navigator.clipboard?.writeText(cmdText);
+        if (btn) btn.textContent = 'Blad';
+      } finally {
+        if (btn) {
+          setTimeout(() => {
+            btn.textContent = prev;
+            btn.disabled = false;
+          }, 1800);
+        }
+      }
+    }
+
+    function downloadPs1Script() {
+      const lines = [
+        '# Skrypt pomocniczy PAWOOM LAB6',
+        'param([string]$Action = "ps")',
+        'switch ($Action) {',
+        '  "up"     { docker compose up --build -d }',
+        '  "ps"     { docker compose ps }',
+        '  "logs"   { docker compose logs --tail=60 api-gateway report-service notification-service }',
+        '  "unit"   { .\.venv\Scripts\python.exe -m pytest --ignore=tests/test_containerized_system.py -v --tb=short -W ignore --no-header }',
+        '  "int"    { .\.venv\Scripts\python.exe -m pytest tests/test_containerized_system.py -v --tb=short -W ignore --no-header }',
+        '  "down"   { docker compose down }',
+        '  "down-v" { docker compose down -v }',
+        '  default  { Write-Host "Uzycie: .\lab6-runner.ps1 [up|ps|logs|unit|int|down|down-v]" }',
+        '}'
+      ].join('\r\n');
+
+      const blob = new Blob([lines], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'lab6-runner.ps1';
+      a.click();
+      URL.revokeObjectURL(url);
+      logEvent('EXPORT', 'lab6-runner.ps1', 200, 'Pobrano skrypt PowerShell');
+    }
+
+    function renderAll() {
+      document.getElementById('statReports').textContent = state.reports.length;
+      const unread = state.notifications.filter(n => !n.is_read).length;
+      document.getElementById('statNotifications').textContent = `${state.notifications.length} (${unread} nowe)`;
+      document.getElementById('statQueue').textContent = state.queue.length;
+
+      const repBody = document.getElementById('reportsTableBody');
+      if (!state.reports.length) {
+        repBody.innerHTML = '<tr><td colspan="5" class="muted">Brak zgloszen</td></tr>';
+      } else {
+        repBody.innerHTML = state.reports.map(r => `
+          <tr>
+            <td>#${r.id}</td>
+            <td>dzial ${escapeHtml(r.department_id)}<br><span class="muted">${escapeHtml(r.reported_by)}</span></td>
+            <td><strong>${escapeHtml(r.report_type)}</strong><br>${escapeHtml(r.description)}</td>
+            <td>
+              <select
+                ${r.status === 'solved' ? 'disabled title="Stan końcowy — zamkniętego zgłoszenia nie cofa się"' : ''}
+                onchange="updateReportStatus(${r.id}, this.value)"
+              >
+                <option value="${r.status}" selected>${r.status}</option>
+                ${({ unsolved: ['during'], during: ['solved', 'unsolved'], solved: [] }[r.status] || [])
+                  .map((st) => `<option value="${st}">${st}</option>`)
+                  .join('')}
+              </select>
+            </td>
+            <td><button class="btn-red" onclick="deleteReport(${r.id})">Usun</button></td>
+          </tr>
+        `).join('');
+      }
+
+      const notifBody = document.getElementById('notificationsTableBody');
+      if (!state.notifications.length) {
+        notifBody.innerHTML = '<tr><td colspan="5" class="muted">Brak powiadomien</td></tr>';
+      } else {
+        notifBody.innerHTML = state.notifications.map(n => `
+          <tr>
+            <td>#${n.id}</td>
+            <td>${escapeHtml(n.event_type || '-')}</td>
+            <td>${escapeHtml(n.message || JSON.stringify(n))}</td>
+            <td>${n.is_read ? 'przeczytane' : '<strong>nowe</strong>'}</td>
+            <td>${n.is_read ? '-' : `<button onclick="markNotificationRead(${n.id})">Przeczytane</button>`}</td>
+          </tr>
+        `).join('');
+      }
+    }
+
+    renderCommands();
+    renderAll();
+    logEvent('INIT', '/dashboard', 200, 'Gotowe');
+  </script>
+</body>
+</html>
